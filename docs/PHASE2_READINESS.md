@@ -1,9 +1,9 @@
 # تقرير الجاهزية النهائية لنشر المرحلة الثانية (PHASE2_READINESS)
 
 **المشروع:** نظام إدارة المطاعم الذكي القائم على AI Workflow  
-**نقطة التوقف الحالية:** نقطة اعتماد النشر النهائي (**Final Deployment Approval Checkpoint — Pre-Push**)  
+**نقطة التوقف الحالية:** جاهز تماماً للتنفيذ اليدوي لسير عمل النشر من مالك المشروع (**Awaiting Project Owner's Manual Deployment Action**)  
 **محرك القاعدة السحابية المستهدف:** Supabase PostgreSQL `17.12` (`aarch64-unknown-linux-gnu`) — المشروع `lhhcjkkjsbqvtzgekcay`  
-**حالة القاعدة السحابية (متحقق منها قراءةً فقط):** فارغة ونظيفة تماماً (`current_database = postgres`، `0` جداول في `public`، `0` أنواع `ENUM`، `has_schema_migrations_table = false`)  
+**حالة القاعدة السحابية (متحقق منها حياً عبر Preflight Run #4):** فارغة ونظيفة تماماً (`current_database = postgres`، `0` جداول في `public`، `0` أنواع `ENUM`، `0` ترحيلات مطبقة)  
 **أداة الترحيل المعتمدة:** Supabase CLI `v3.6.0`  
 **تاريخ التحديث:** 2026-12-12
 
@@ -15,7 +15,7 @@
 
 1. **لماذا لا يُثبت نجاح `--dry-run` عبر Transaction Pooler (`6543`) سلامة الدفع الفعلي؟**
    - أثناء تنفيذ `supabase db push --dry-run`، يكتفي الـ CLI باستعلام قراءة خفيف للتحقق من وجود جدول `supabase_migrations.schema_migrations` ومقارنة أرقام النسخ المحلية دون تنفيذ أي عبارة `DDL`، ودون فتح معاملة ترحيل متعددة العبارات، ودون الكتابة في سجل الترحيلات.
-   - أما الدفع الفعلي (`supabase db push`) فينفّذ **`224` عبارة SQL/DDL** موزعة على خمسة ملفات (`CREATE EXTENSION`، و`30` نوع `ENUM`، و`27` جدولاً مع قيود `EXCLUDE USING gist`، و`16` دالة ومشغلاً، و`61` سياسة `RLS`، وصلاحيات `GRANT/REVOKE`) ويسجل كل نسخة ذرياً في `supabase_migrations.schema_migrations`.
+   - أما الدفع الفعلي (`supabase db push`) فينفّذ **`224` عبارة SQL/DDL** موزعة على خمسة ملفات (`CREATE EXTENSION`، و`33` نوع `ENUM`، و`27` جدولاً مع قيود `EXCLUDE USING gist`، و`16` دالة ومشغلاً، و`61` سياسة `RLS`، وصلاحيات `GRANT/REVOKE`) ويسجل كل نسخة ذرياً في `supabase_migrations.schema_migrations`.
    - في وضع **Transaction Mode (`Port 6543`)**، يقوم Supavisor بتدوير الاتصال الخلفي بعد كل معاملة، ولا يحافظ على حالة الجلسة (`SET`، والأقفال الاستشارية، والعبارات المحضّرة)، مما قد يسبب فشل أو تعليق عمليات `DDL` أو عدم اتساق الجلسة أثناء الترحيل. لذلك توصي Supabase رسمياً بحصر ترحيلات المخطط (`db push`) في **Session Mode (`Port 5432`)** أو الاتصال المباشر (`Port 5432`).
 
 ---
@@ -135,18 +135,30 @@ npx supabase@3.6.0 db push "--remote=$env:MIGRATION_DATABASE_URL"
 npx supabase@3.6.0 migration list "--remote=$env:MIGRATION_DATABASE_URL"
 ```
 
-### 6.3 سير عمل الفحص التمهيدي الآمن على GitHub Actions (`.github/workflows/supabase-migration-preflight.yml`)
+### 6.3 سير عمل الفحص التمهيدي (`Preflight Run #4 — PASS`) وسير عمل النشر الفعلي على GitHub Actions
 
-لتجاوز حجب المنفذ `5432` في الشبكة المحلية دون المساس بالقاعدة السحابية، تم إعداد سير عمل فحص تمهيدي للقراءة فقط على المستودع الخاص `https://github.com/shahdtarraf/Smart_Restaurant_AI`:
+لتجاوز حجب المنفذ `5432` في الشبكة المحلية بأمان إنتاجي تام، تم إعداد مسارَي GitHub Actions منفصلين ومحدّثين للعمل على إصدارات الإجراءات الرسمية الداعمة لـ **Node.js 24** (`actions/checkout@v6` و`actions/setup-node@v6` مع `supabase/setup-cli@v3` المثبّت على `3.6.0`) ضمن مجموعة تزامن موحدة (`supabase-migration-deployment-lhhcjkkjsbqvtzgekcay`, `cancel-in-progress: false`):
 
-- **ملف سير العمل:** `.github/workflows/supabase-migration-preflight.yml`
-- **آلية التشغيل:** يدوي حصراً عبر `workflow_dispatch` (لا يعمل تلقائياً عند `push` أو `pull_request`، ولم يُشغَّل بعد التزاماً بنقطة التوقف).
-- **إصدار الأداة المثبت:** `supabase/setup-cli@v3` مثبّت صراحةً على الإصدار **`3.6.0`** مع خطوة تحقق برمجية من الإصدار.
-- **مصدر الاتصال والضوابط الأمنية:**
-  1. يقرأ السر `secrets.MIGRATION_DATABASE_URL` عبر متغيرات البيئة مع إخفاء إضافي (`::add-mask::`) وتنقية شاملة لأي مخرجات خطأ لمنع طباعة أي بيانات اعتماد.
-  2. يتحقق من أن الاتصال يستخدم **Session Pooler على المنفذ `5432`** ويرفض فوراً المنفذ `6543` أو `pgbouncer=true`، ثم يختبر تحليل `DNS IPv4` والاتصال الفعلي عبر `TCP 5432`.
-  3. ينفّذ فحص هوية القاعدة داخل معاملة قراءة فقط (`BEGIN TRANSACTION READ ONLY` -> `SELECT 1`, `server_version`, `current_database()`, `current_user` -> `ROLLBACK`).
-  4. يشغّل **`supabase db push --dry-run` فقط** ويتحقق برمجياً من رصد ملفات الترحيل الخمسة المتوقعة حصراً بالترتيب مع `seeds: []`، ثم يجري فحص ما بعد المعاينة للتأكد من عدم حدوث أي تغيير على القاعدة السحابية (**لا يحتوي سير العمل على أي استدعاء لـ `db push` بدون `--dry-run`**).
+1. **الفحص التمهيدي القرائي (`.github/workflows/supabase-migration-preflight.yml`) — اكتمل بنجاح (`Run #4` على الالتزام `971feae`):**
+   - اتصال **Supavisor Session Pooler (`TCP Port 5432`)**: **PASS**.
+   - مصادقة PostgreSQL وهوية القاعدة السحابية (`PostgreSQL 17.12`, `postgres`): **PASS**.
+   - رصد ملفات الترحيل الخمسة المتوقعة حصراً بالترتيب الزمني (`seeds: []`): **PASS**.
+   - اختبارات الوحدات وبناء الخادم: **PASS** — ولم يُطبَّق أي ترحيل على القاعدة السحابية (`0` جداول، `0` أنواع، `0` ترحيلات).
+
+2. **سير عمل النشر الفعلي اليدوي (`.github/workflows/supabase-migration-deploy.yml`) — جاهز وبانتظار التشغيل اليدوي من مالك المشروع (لم يُشغَّل بعد):**
+   - **آلية التشغيل والتأكيد الصريح:** يعمل عبر `workflow_dispatch` حصراً، ويشترط إدخال حقل التأكيد الإلزامي `confirm_project_ref` بالقيمة المطابقة حرفياً لمعرف المشروع `lhhcjkkjsbqvtzgekcay` قبل الاتصال.
+   - **بوابات الأمان قبل النشر:**
+     - يقرأ `MIGRATION_DATABASE_URL` من GitHub Secrets حصراً ويتحقق من استخدام **Session Pooler على المنفذ `5432`** (يرفض `6543`).
+     - يفحص القاعدة السحابية قراءةً فقط ويوقف العملية فوراً إذا وُجد أي جدول أو نوع `ENUM` أو دالة أو سياسة `RLS` أو سجل ترحيل سابق غير متوقع.
+     - ينفّذ معاينة تمهيدية جديدة (`supabase db push --dry-run`) ويتحقق من مطابقة الملفات الخمسة وخلوّها من أي بذور (`0 seeds`).
+   - **تنفيذ الدفع الفعلي بدون بيانات بذر:** ينفّذ `supabase db push --yes --remote="$MIGRATION_DATABASE_URL"` (بدون أي خيار بذر).
+   - **التحقق الشامل بعد النشر وتوليد الملخص (`GITHUB_STEP_SUMMARY`):** يتحقق آلياً داخل معاملة قراءة فقط من وجود:
+     - **`27` جدولاً** متوقعاً في `public` (`27/27` مفعّل عليها `RLS`).
+     - **`33` نوع `ENUM`** في `public`.
+     - **`61` سياسة `RLS`** في `public`.
+     - **`5` سجلات تاريخ ترحيل** في `supabase_migrations.schema_migrations` (`20261212000100` حتى `20261212000500`).
+     - **`16` دالة ومشغلاً** في `public` (`0` دوال بـ `search_path` متغير)، و**`40` فهرساً تشغيلياً صريحاً** + قيدَي `EXCLUDE USING gist` + `57` مفتاحاً أجنبياً + إضافتَي `btree_gist` و`pgcrypto` في `extensions` (`0` في `public`).
+     - **`0` صفوف** عبر الجداول الـ 27 كافة (تأكيد عدم إدراج أي بيانات بذر).
 
 ---
 
@@ -160,5 +172,6 @@ npx supabase@3.6.0 migration list "--remote=$env:MIGRATION_DATABASE_URL"
 | **تدقيق `search_path` والصلاحيات وسياسات RLS والمشغلات** | `PostgreSQL 17.12` تحت الأدوار `anon` و`authenticated` و`service_role` | **PASS** | `27/27` جدول RLS، `61` سياسة، `16/16` دالة بـ `search_path` مثبت، منع تصعيد الدور وتزوير نقاط الولاء (`42501`)، وإيقاف فوري للحساب المقفول |
 | **اختبار الدوال الذرية والتزامن وبذر الـ 65 يوماً على PG 17 معزول** | `PostgreSQL 17.12` معزول (حُذف بالكامل بعد التحقق) | **PASS** | منع البيع المفرط والخصم المزدوج، الإيقاف/التفعيل التلقائي للأصناف، استقلالية الدفع متعدد المحاولات، وتوافق الـ 27 جدولاً مع `3,144` صف محاكاة |
 | **إعادة تشغيل معاينة `supabase db push --dry-run` السحابية** | `Supabase CLI v3.6.0` (مع تنقية المخرجات من الأسرار) | **PASS** | رصد الملفات الخمسة بالترتيب (`dryRun: true`, `seeds: []`) والتأكد بعده من بقاء القاعدة السحابية فارغة (`0` جداول، `0` أنواع، `has_schema_migrations: false`) |
-| **اختبارات الكود الخلفي والأمامي (`lint`, `build`, `unit`, `e2e`)** | `oxlint`, `nest build`, `vite build`, `vitest` | **PASS** | `0` أخطاء/تحذيرات، بناء إنتاجي سليم، `10/10` اختبارات وحدات ناجحة (شاملة `Session Mode 5432` وعزل `MIGRATION_DATABASE_URL`)، و`2/2` اختبارات `E2E` ناجحة |
-| **إعداد وتدقيق سير عمل الفحص التمهيدي على GitHub Actions** | `.github/workflows/supabase-migration-preflight.yml` (`PyYAML` + `node --check` + فحص الأسرار) | **PASS** | يعمل بـ `workflow_dispatch` فقط، يثبّت `Supabase CLI v3.6.0`، يختبر `Session Pooler 5432` عبر `secrets.MIGRATION_DATABASE_URL`، وينفذ فحص هوية القاعدة قراءةً فقط مع `--dry-run` للملفات الـ 5 دون أي `db push` فعلي (`0` تسريبات أسرار عبر `119` ملفاً) |
+| **اختبارات الكود الخلفي والأمامي (`lint`, `build`, `unit`, `e2e`)** | `oxlint`, `nest build`, `vite build`, `vitest` | **PASS** | `0` أخطاء/تحذيرات، بناء إنتاجي سليم، `19/19` اختبارات وحدات ناجحة (شاملة المحلل وبوابات ما قبل النشر وما بعده)، و`2/2` اختبارات `E2E` ناجحة |
+| **تشغيل الفحص التمهيدي الحي على GitHub Actions (`Preflight Run #4`)** | `.github/workflows/supabase-migration-preflight.yml` (الالتزام `971feae`) | **PASS** | نجاح اتصال `Session Pooler TCP 5432` والمصادقة وهوية القاعدة ورصد الملفات الـ 5 و`17/17` اختباراً دون تطبيق أي ترحيل |
+| **إعداد وتدقيق سير عمل النشر الفعلي اليدوي على GitHub Actions** | `.github/workflows/supabase-migration-deploy.yml` (`checkout@v6`, `setup-node@v6`, `CLI 3.6.0`) | **READY (NOT RUN)** | تم التحقق من `YAML` والشيفرة المدمجة عبر `PyYAML` و`node --check` ومحاكاة فحص ما بعد النشر على `PG 17.12` معزول (`27` جدولاً، `33` `ENUM`، `61` سياسة، `5` سجلات، `0` صفوف بذر) — متوقف بانتظار التشغيل اليدوي من مالك المشروع |

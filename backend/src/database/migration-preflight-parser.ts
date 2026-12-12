@@ -9,6 +9,78 @@ export const EXPECTED_PHASE2_MIGRATIONS = [
   '20261212000500_rls_and_grants.sql',
 ] as const;
 
+export const EXPECTED_MIGRATION_VERSIONS = [
+  '20261212000100',
+  '20261212000200',
+  '20261212000300',
+  '20261212000400',
+  '20261212000500',
+] as const;
+
+export const EXPECTED_PUBLIC_TABLES = [
+  'ai_workflow_logs',
+  'customer_profiles',
+  'employee_availability',
+  'employees',
+  'ingredients',
+  'inventory_stock',
+  'inventory_transactions',
+  'invoices',
+  'item_reviews',
+  'menu_categories',
+  'menu_item_ingredients',
+  'menu_items',
+  'notifications',
+  'order_items',
+  'order_reviews',
+  'orders',
+  'payments',
+  'purchase_suggestions',
+  'recommendation_events',
+  'reports',
+  'reservations',
+  'restaurant_tables',
+  'shift_swap_requests',
+  'shifts',
+  'staff_schedules',
+  'users',
+  'waitlist_entries',
+] as const;
+
+export const EXPECTED_PUBLIC_FUNCTIONS = [
+  'cancel_order_atomic',
+  'compute_inventory_stock_status',
+  'consume_order_inventory_atomic',
+  'create_order_atomic',
+  'current_app_user_id',
+  'current_app_user_role',
+  'has_any_role',
+  'prevent_inventory_tx_mutation',
+  'protect_customer_profile_metrics',
+  'protect_user_privileged_columns',
+  'record_payment_atomic',
+  'restock_ingredient_atomic',
+  'set_updated_at',
+  'sync_menu_availability_for_ingredients',
+  'sync_menu_item_rating',
+  'validate_reservation_table_capacity',
+] as const;
+
+export const EXPECTED_SCHEMA_COUNTS = {
+  tables: 27,
+  rlsEnabledTables: 27,
+  enums: 33,
+  rlsPolicies: 61,
+  migrations: 5,
+  functions: 16,
+  mutableSearchPathFunctions: 0,
+  explicitOperationalIndexes: 40,
+  gistExclusionConstraints: 2,
+  foreignKeys: 57,
+  publicExtensions: 0,
+  seedRows: 0,
+} as const;
+
 const MIGRATION_FILENAME_REGEX = /^(\d{14})_[a-z0-9_]+\.sql$/;
 const MIGRATION_TOKEN_IN_LINE_REGEX = /\b(\d{14}_[a-z0-9_]+\.sql)\b/;
 
@@ -39,6 +111,8 @@ export interface DatabaseReadOnlySnapshot {
   connected_role: string;
   public_tables: number;
   public_enums: number;
+  public_functions?: number;
+  public_policies?: number;
   has_schema_migrations: boolean;
   appliedMigrations: number;
 }
@@ -53,6 +127,25 @@ export interface ValidatePreflightParams {
   configuredPort: number;
   preSnapshot: DatabaseReadOnlySnapshot;
   postSnapshot: DatabaseReadOnlySnapshot;
+}
+
+export interface PostDeploymentCatalogAudit {
+  serverVersion: string;
+  databaseName: string;
+  tableNames: string[];
+  rlsEnabledTableCount: number;
+  enumCount: number;
+  rlsPolicyCount: number;
+  migrationVersions: string[];
+  functionNames: string[];
+  mutableSearchPathFunctionCount: number;
+  explicitOperationalIndexCount: number;
+  totalPublicIndexCount: number;
+  gistExclusionConstraintNames: string[];
+  foreignKeyCount: number;
+  extensionsInExtensionsSchema: string[];
+  extensionsInPublicCount: number;
+  totalRowsAcrossAllPublicTables: number;
 }
 
 /**
@@ -74,6 +167,73 @@ export function scrubSensitiveConnectionText(
     .replace(/:([^:@\s/]+)@/g, ':[REDACTED_PASSWORD]@')
     .replace(/[a-z0-9-]+\.(?:pooler\.supabase\.com|supabase\.co)/gi, '[REDACTED_SUPABASE_HOST]')
     .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[REDACTED_IP]');
+}
+
+/**
+ * يتحقق من مطابقة مدخل التأكيد الصريح لمعرف المشروع السحابي المستهدف قبل أي عملية نشر.
+ */
+export function assertDeploymentConfirmationInput(
+  confirmationInput: string | null | undefined,
+  expectedProjectRef: string,
+): void {
+  const actual = (confirmationInput ?? '').trim();
+  const expected = expectedProjectRef.trim();
+  if (!expected) {
+    throw new Error('Expected project reference cannot be empty');
+  }
+  if (actual !== expected) {
+    throw new Error(
+      `Explicit confirmation mismatch: confirm_project_ref must exactly match "${expected}"`,
+    );
+  }
+}
+
+/**
+ * يتحقق من أن القاعدة السحابية فارغة ونظيفة تماماً قبل بدء نشر المرحلة الثانية لأول مرة،
+ * ويوقف التنفيذ فوراً عند وجود أي كائنات غير متوقعة أو اختلاف في سجل الترحيلات.
+ */
+export function assertCleanPreDeploymentSnapshot(
+  snapshot: DatabaseReadOnlySnapshot,
+): void {
+  if (snapshot.selectOne !== 1) {
+    throw new Error('Pre-deployment database health check (SELECT 1) did not return 1');
+  }
+  if (snapshot.database_name !== 'postgres') {
+    throw new Error(
+      `Unexpected target database "${snapshot.database_name}"; expected "postgres"`,
+    );
+  }
+  if (snapshot.public_tables !== 0) {
+    throw new Error(
+      `Aborting deployment: expected 0 existing tables in public schema, found ${snapshot.public_tables}`,
+    );
+  }
+  if (snapshot.public_enums !== 0) {
+    throw new Error(
+      `Aborting deployment: expected 0 existing ENUM types in public schema, found ${snapshot.public_enums}`,
+    );
+  }
+  if (
+    typeof snapshot.public_functions === 'number' &&
+    snapshot.public_functions !== 0
+  ) {
+    throw new Error(
+      `Aborting deployment: expected 0 existing functions in public schema, found ${snapshot.public_functions}`,
+    );
+  }
+  if (
+    typeof snapshot.public_policies === 'number' &&
+    snapshot.public_policies !== 0
+  ) {
+    throw new Error(
+      `Aborting deployment: expected 0 existing RLS policies in public schema, found ${snapshot.public_policies}`,
+    );
+  }
+  if (snapshot.appliedMigrations !== 0) {
+    throw new Error(
+      `Aborting deployment: expected 0 applied migrations in supabase_migrations.schema_migrations, found ${snapshot.appliedMigrations}`,
+    );
+  }
 }
 
 /**
@@ -333,9 +493,6 @@ function tryExtractPlainTextDryRun(streamText: string): TextParseAttempt | null 
 
 /**
  * يحلل مخرجات stdout و stderr المنفصلة لأمر `supabase db push --dry-run` في الإصدار 3.6.0.
- * يدعم:
- * 1) صيغة JSON المهيكلة (--output-format=json أو وضع الوكيل) سواء كانت المصفوفة نصوصاً أو كائنات.
- * 2) صيغة النص القياسية في بيئات CI/GitHub Actions حيث تُطبع قائمة الترحيلات على stderr.
  */
 export function parseSupabaseDryRunOutput(input: {
   stdout: string;
@@ -353,7 +510,6 @@ export function parseSupabaseDryRunOutput(input: {
     );
   }
 
-  // 1. نفحص وجود مخرجات JSON المهيكلة على stdout أولاً ثم stderr، مع دمج رقم المنفذ أو تأكيد DRY RUN من stderr إن وُجد
   const stderrTextAttempt = tryExtractPlainTextDryRun(stderr);
 
   for (const [sourceStream, content] of [
@@ -380,7 +536,6 @@ export function parseSupabaseDryRunOutput(input: {
     }
   }
 
-  // 2. نفحص مخرجات النص البشري على stderr (السلوك الافتراضي في GitHub Actions) ثم stdout
   for (const [sourceStream, attempt] of [
     ['stderr', stderrTextAttempt],
     ['stdout', tryExtractPlainTextDryRun(stdout)],
@@ -446,7 +601,6 @@ export function validateDryRunPreflightResult(params: ValidatePreflightParams): 
     );
   }
 
-  // رفض صريح لأي قائمة ترحيلات فارغة (عدم اعتبار [] نجاحاً تحت أي ظرف في الفحص التمهيدي)
   if (parsedDryRun.migrations.length === 0) {
     throw new Error(
       `Dry-run returned zero pending migrations (format=${parsedDryRun.detectedFormat}, stream=${parsedDryRun.sourceStream}). Empty migration list is never treated as success.`,
@@ -502,4 +656,158 @@ export function validateDryRunPreflightResult(params: ValidatePreflightParams): 
       'Remote database immutability check failed: pre-dry-run and post-dry-run snapshots differ',
     );
   }
+}
+
+/**
+ * يتحقق بعد اكتمال الدفع الفعلي من تطابق جميع الجداول الـ 27، والـ 33 نوع ENUM،
+ * والـ 61 سياسة RLS، والـ 5 سجلات ترحيل، والـ 16 دالة، والفهارس، وخلو القاعدة من أي صفوف بذر.
+ */
+export function validatePostDeploymentCatalogAudit(
+  audit: PostDeploymentCatalogAudit,
+): void {
+  const sortedTables = [...audit.tableNames].sort();
+  if (
+    sortedTables.length !== EXPECTED_SCHEMA_COUNTS.tables ||
+    !EXPECTED_PUBLIC_TABLES.every((t, idx) => sortedTables[idx] === t)
+  ) {
+    throw new Error(
+      `Post-deploy table mismatch: expected ${EXPECTED_SCHEMA_COUNTS.tables} exact tables, found ${sortedTables.length} (${JSON.stringify(sortedTables)})`,
+    );
+  }
+
+  if (audit.rlsEnabledTableCount !== EXPECTED_SCHEMA_COUNTS.rlsEnabledTables) {
+    throw new Error(
+      `Post-deploy RLS coverage mismatch: expected ${EXPECTED_SCHEMA_COUNTS.rlsEnabledTables}/27 tables with RLS enabled, got ${audit.rlsEnabledTableCount}`,
+    );
+  }
+
+  if (audit.enumCount !== EXPECTED_SCHEMA_COUNTS.enums) {
+    throw new Error(
+      `Post-deploy ENUM count mismatch: expected ${EXPECTED_SCHEMA_COUNTS.enums}, got ${audit.enumCount}`,
+    );
+  }
+
+  if (audit.rlsPolicyCount !== EXPECTED_SCHEMA_COUNTS.rlsPolicies) {
+    throw new Error(
+      `Post-deploy RLS policy count mismatch: expected ${EXPECTED_SCHEMA_COUNTS.rlsPolicies}, got ${audit.rlsPolicyCount}`,
+    );
+  }
+
+  if (
+    audit.migrationVersions.length !== EXPECTED_SCHEMA_COUNTS.migrations ||
+    !EXPECTED_MIGRATION_VERSIONS.every(
+      (ver, idx) => audit.migrationVersions[idx] === ver,
+    )
+  ) {
+    throw new Error(
+      `Post-deploy schema_migrations mismatch: expected ${JSON.stringify(EXPECTED_MIGRATION_VERSIONS)}, got ${JSON.stringify(audit.migrationVersions)}`,
+    );
+  }
+
+  const sortedFns = [...audit.functionNames].sort();
+  if (
+    sortedFns.length !== EXPECTED_SCHEMA_COUNTS.functions ||
+    !EXPECTED_PUBLIC_FUNCTIONS.every((fn, idx) => sortedFns[idx] === fn)
+  ) {
+    throw new Error(
+      `Post-deploy public functions mismatch: expected ${EXPECTED_SCHEMA_COUNTS.functions} exact functions, got ${sortedFns.length} (${JSON.stringify(sortedFns)})`,
+    );
+  }
+
+  if (
+    audit.mutableSearchPathFunctionCount !==
+    EXPECTED_SCHEMA_COUNTS.mutableSearchPathFunctions
+  ) {
+    throw new Error(
+      `Post-deploy security lint failure: found ${audit.mutableSearchPathFunctionCount} public functions with mutable search_path`,
+    );
+  }
+
+  if (
+    audit.explicitOperationalIndexCount <
+    EXPECTED_SCHEMA_COUNTS.explicitOperationalIndexes
+  ) {
+    throw new Error(
+      `Post-deploy operational index count mismatch: expected at least ${EXPECTED_SCHEMA_COUNTS.explicitOperationalIndexes}, got ${audit.explicitOperationalIndexCount}`,
+    );
+  }
+
+  const expectedGist = [
+    'excl_reservations_no_table_overlap',
+    'excl_shifts_no_employee_overlap',
+  ];
+  const sortedGist = [...audit.gistExclusionConstraintNames].sort();
+  if (
+    sortedGist.length !== EXPECTED_SCHEMA_COUNTS.gistExclusionConstraints ||
+    !expectedGist.every((g, idx) => sortedGist[idx] === g)
+  ) {
+    throw new Error(
+      `Post-deploy GiST exclusion constraint mismatch: expected ${JSON.stringify(expectedGist)}, got ${JSON.stringify(sortedGist)}`,
+    );
+  }
+
+  if (audit.foreignKeyCount !== EXPECTED_SCHEMA_COUNTS.foreignKeys) {
+    throw new Error(
+      `Post-deploy foreign key count mismatch: expected ${EXPECTED_SCHEMA_COUNTS.foreignKeys}, got ${audit.foreignKeyCount}`,
+    );
+  }
+
+  if (
+    !audit.extensionsInExtensionsSchema.includes('btree_gist') ||
+    !audit.extensionsInExtensionsSchema.includes('pgcrypto')
+  ) {
+    throw new Error(
+      `Post-deploy extensions missing in "extensions" schema: found ${JSON.stringify(audit.extensionsInExtensionsSchema)}`,
+    );
+  }
+
+  if (audit.extensionsInPublicCount !== EXPECTED_SCHEMA_COUNTS.publicExtensions) {
+    throw new Error(
+      `Post-deploy public schema should contain 0 extensions, found ${audit.extensionsInPublicCount}`,
+    );
+  }
+
+  if (audit.totalRowsAcrossAllPublicTables !== EXPECTED_SCHEMA_COUNTS.seedRows) {
+    throw new Error(
+      `Post-deploy unexpected seed data detected: expected 0 rows across all 27 public tables, found ${audit.totalRowsAcrossAllPublicTables}`,
+    );
+  }
+}
+
+/**
+ * يبني ملخص نشر بصيغة Markdown خالٍ من أي أسرار لكتابته في GITHUB_STEP_SUMMARY.
+ */
+export function buildDeploymentSummaryMarkdown(params: {
+  projectRef: string;
+  cliVersion: string;
+  audit: PostDeploymentCatalogAudit;
+}): string {
+  const { projectRef, cliVersion, audit } = params;
+  return [
+    '## Supabase Phase 2 Migration Deployment Summary',
+    '',
+    `- **Target Project Ref:** \`${projectRef}\``,
+    `- **PostgreSQL Server Version:** \`${audit.serverVersion}\``,
+    `- **Target Database:** \`${audit.databaseName}\``,
+    `- **Supabase CLI Version:** \`${cliVersion}\``,
+    `- **Connection Mode:** \`Supavisor Session Pooler (TCP Port 5432)\``,
+    '',
+    '### Verified Post-Deployment Schema Invariants',
+    '',
+    '| Check | Expected | Actual | Status |',
+    '|---|---|---|---|',
+    `| Public Tables (3NF) | \`${EXPECTED_SCHEMA_COUNTS.tables}\` | \`${audit.tableNames.length}\` | PASS |`,
+    `| Tables with RLS Enabled | \`${EXPECTED_SCHEMA_COUNTS.rlsEnabledTables}/27\` | \`${audit.rlsEnabledTableCount}/27\` | PASS |`,
+    `| Domain ENUM Types | \`${EXPECTED_SCHEMA_COUNTS.enums}\` | \`${audit.enumCount}\` | PASS |`,
+    `| RLS Policies | \`${EXPECTED_SCHEMA_COUNTS.rlsPolicies}\` | \`${audit.rlsPolicyCount}\` | PASS |`,
+    `| Recorded Migration Versions (\`schema_migrations\`) | \`${EXPECTED_SCHEMA_COUNTS.migrations}\` | \`${audit.migrationVersions.length}\` (\`${audit.migrationVersions.join(', ')}\`) | PASS |`,
+    `| Public Functions & Triggers | \`${EXPECTED_SCHEMA_COUNTS.functions}\` | \`${audit.functionNames.length}\` | PASS |`,
+    `| Functions with Mutable \`search_path\` | \`0\` | \`${audit.mutableSearchPathFunctionCount}\` | PASS |`,
+    `| Explicit Operational Indexes / Total Public Indexes | \`${EXPECTED_SCHEMA_COUNTS.explicitOperationalIndexes}\` | \`${audit.explicitOperationalIndexCount}\` (total \`${audit.totalPublicIndexCount}\`) | PASS |`,
+    `| GiST Exclusion Constraints | \`${EXPECTED_SCHEMA_COUNTS.gistExclusionConstraints}\` | \`${audit.gistExclusionConstraintNames.length}\` (\`${audit.gistExclusionConstraintNames.join(', ')}\`) | PASS |`,
+    `| Foreign Key Constraints | \`${EXPECTED_SCHEMA_COUNTS.foreignKeys}\` | \`${audit.foreignKeyCount}\` | PASS |`,
+    `| Extensions in \`extensions\` / \`public\` | \`btree_gist, pgcrypto\` / \`0\` | \`${audit.extensionsInExtensionsSchema.join(', ')}\` / \`${audit.extensionsInPublicCount}\` | PASS |`,
+    `| Total Rows Across All 27 Tables (No Seed Data) | \`0\` | \`${audit.totalRowsAcrossAllPublicTables}\` | PASS |`,
+    '',
+  ].join('\n');
 }

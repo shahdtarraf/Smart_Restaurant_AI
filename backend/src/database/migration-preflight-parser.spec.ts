@@ -2,12 +2,20 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  assertCleanPreDeploymentSnapshot,
+  assertDeploymentConfirmationInput,
+  buildDeploymentSummaryMarkdown,
   type DatabaseReadOnlySnapshot,
   discoverAndValidateLocalMigrations,
+  EXPECTED_MIGRATION_VERSIONS,
   EXPECTED_PHASE2_MIGRATIONS,
+  EXPECTED_PUBLIC_FUNCTIONS,
+  EXPECTED_PUBLIC_TABLES,
   parseSupabaseDryRunOutput,
+  type PostDeploymentCatalogAudit,
   scrubSensitiveConnectionText,
   validateDryRunPreflightResult,
+  validatePostDeploymentCatalogAudit,
 } from './migration-preflight-parser.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -226,5 +234,79 @@ describe('Supabase CLI 3.6.0 migration preflight output parser', () => {
     expect(clean).not.toContain('MyS3cr3t');
     expect(clean).not.toContain('pooler.supabase.com');
     expect(clean).not.toContain('34.241.16.247');
+  });
+
+  it('يتحقق من مدخل التأكيد الصريح confirm_project_ref ونظافة القاعدة قبل النشر', () => {
+    expect(() =>
+      assertDeploymentConfirmationInput('lhhcjkkjsbqvtzgekcay', 'lhhcjkkjsbqvtzgekcay'),
+    ).not.toThrow();
+
+    expect(() =>
+      assertDeploymentConfirmationInput('wrong-ref', 'lhhcjkkjsbqvtzgekcay'),
+    ).toThrow(/Explicit confirmation mismatch/);
+
+    expect(() =>
+      assertCleanPreDeploymentSnapshot({
+        ...EMPTY_REMOTE_SNAPSHOT,
+        public_functions: 0,
+        public_policies: 0,
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      assertCleanPreDeploymentSnapshot({
+        ...EMPTY_REMOTE_SNAPSHOT,
+        public_tables: 2,
+      }),
+    ).toThrow(/Aborting deployment/);
+  });
+
+  it('يتحقق من مطابقة كائنات المخطط بعد النشر (27 جدولاً، 33 ENUM، 61 سياسة، 5 ترحيلات، 0 صفوف بذر) ويبني ملخص Markdown', () => {
+    const validAudit: PostDeploymentCatalogAudit = {
+      serverVersion: '17.12',
+      databaseName: 'postgres',
+      tableNames: [...EXPECTED_PUBLIC_TABLES],
+      rlsEnabledTableCount: 27,
+      enumCount: 33,
+      rlsPolicyCount: 61,
+      migrationVersions: [...EXPECTED_MIGRATION_VERSIONS],
+      functionNames: [...EXPECTED_PUBLIC_FUNCTIONS],
+      mutableSearchPathFunctionCount: 0,
+      explicitOperationalIndexCount: 40,
+      totalPublicIndexCount: 83,
+      gistExclusionConstraintNames: [
+        'excl_reservations_no_table_overlap',
+        'excl_shifts_no_employee_overlap',
+      ],
+      foreignKeyCount: 57,
+      extensionsInExtensionsSchema: ['btree_gist', 'pgcrypto'],
+      extensionsInPublicCount: 0,
+      totalRowsAcrossAllPublicTables: 0,
+    };
+
+    expect(() => validatePostDeploymentCatalogAudit(validAudit)).not.toThrow();
+
+    expect(() =>
+      validatePostDeploymentCatalogAudit({
+        ...validAudit,
+        enumCount: 32,
+      }),
+    ).toThrow(/ENUM count mismatch/);
+
+    expect(() =>
+      validatePostDeploymentCatalogAudit({
+        ...validAudit,
+        totalRowsAcrossAllPublicTables: 10,
+      }),
+    ).toThrow(/unexpected seed data/);
+
+    const summaryMd = buildDeploymentSummaryMarkdown({
+      projectRef: 'lhhcjkkjsbqvtzgekcay',
+      cliVersion: '3.6.0',
+      audit: validAudit,
+    });
+    expect(summaryMd).toContain('33');
+    expect(summaryMd).toContain('61');
+    expect(summaryMd).toContain('27/27');
   });
 });

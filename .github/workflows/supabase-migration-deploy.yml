@@ -1,0 +1,486 @@
+name: Supabase Phase 2 Migration Deploy (Manual Approval)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_project_ref:
+        description: 'اكتب معرف المشروع السحابي للتأكيد الصريح قبل النشر (lhhcjkkjsbqvtzgekcay)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-migration-deployment-lhhcjkkjsbqvtzgekcay
+  cancel-in-progress: false
+
+jobs:
+  deploy-migrations:
+    name: Deploy 5 Supabase Migrations via Session Pooler 5432
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Verify explicit project confirmation input
+        env:
+          CONFIRM_PROJECT_REF: ${{ inputs.confirm_project_ref }}
+          EXPECTED_PROJECT_REF: lhhcjkkjsbqvtzgekcay
+        run: |
+          if [ "${CONFIRM_PROJECT_REF}" != "${EXPECTED_PROJECT_REF}" ]; then
+            echo "::error::Confirmation input mismatch. You must enter '${EXPECTED_PROJECT_REF}' explicitly to authorize migration deployment."
+            exit 1
+          fi
+          echo "Explicit project confirmation verified for ${EXPECTED_PROJECT_REF}."
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install locked workspace dependencies
+        run: npm ci
+
+      - name: Build backend verification helpers and run unit tests
+        run: |
+          npm run build -w backend
+          npm test
+
+      - name: Setup Supabase CLI (pinned v3.6.0)
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.6.0
+
+      - name: Verify pinned Supabase CLI version
+        run: |
+          RAW_VER="$(supabase --version)"
+          ACTUAL_VER="$(printf '%s' "${RAW_VER}" | awk '{print $NF}')"
+          echo "Detected Supabase CLI version: ${ACTUAL_VER}"
+          if [ "${ACTUAL_VER}" != "3.6.0" ]; then
+            echo "::error::Expected Supabase CLI 3.6.0, got ${RAW_VER}"
+            exit 1
+          fi
+
+      - name: Pre-Verify, Dry-Run, Push 5 Migrations (No Seed), and Audit Post-Deploy Schema
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          CONFIRM_PROJECT_REF: ${{ inputs.confirm_project_ref }}
+          EXPECTED_SUPABASE_PROJECT_REF: lhhcjkkjsbqvtzgekcay
+        run: |
+          node --input-type=module <<'EOF'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import net from 'node:net';
+          import dns from 'node:dns/promises';
+          import { spawnSync } from 'node:child_process';
+          import { createRequire } from 'node:module';
+          import {
+            assertCleanPreDeploymentSnapshot,
+            assertDeploymentConfirmationInput,
+            buildDeploymentSummaryMarkdown,
+            discoverAndValidateLocalMigrations,
+            EXPECTED_PHASE2_MIGRATIONS,
+            parseSupabaseDryRunOutput,
+            scrubSensitiveConnectionText,
+            validateDryRunPreflightResult,
+            validatePostDeploymentCatalogAudit,
+          } from './backend/dist/database/migration-preflight-parser.js';
+
+          const require = createRequire(new URL('./backend/package.json', import.meta.url));
+          const pg = require('pg');
+
+          const repoRoot = process.cwd();
+          const supabaseConfigPath = path.join(repoRoot, 'supabase', 'config.jsonc');
+          const migrationsDir = path.join(repoRoot, 'supabase', 'migrations');
+          const expectedProjectRef = (process.env.EXPECTED_SUPABASE_PROJECT_REF ?? 'lhhcjkkjsbqvtzgekcay').trim();
+
+          // 1. Verify confirmation input and local migration checkout
+          assertDeploymentConfirmationInput(process.env.CONFIRM_PROJECT_REF, expectedProjectRef);
+
+          if (!fs.existsSync(supabaseConfigPath)) {
+            console.error(`::error::Missing supabase/config.jsonc in working directory: ${repoRoot}`);
+            process.exit(1);
+          }
+
+          const localMigrations = discoverAndValidateLocalMigrations(
+            migrationsDir,
+            EXPECTED_PHASE2_MIGRATIONS,
+          );
+          console.log(JSON.stringify({
+            step: '1_local_migrations_verified',
+            count: localMigrations.length,
+            migrations: localMigrations,
+          }));
+
+          // 2. Validate MIGRATION_DATABASE_URL secret & Session Pooler port 5432
+          const rawUrl = (process.env.MIGRATION_DATABASE_URL ?? '').trim();
+          if (!rawUrl) {
+            console.error('::error::MIGRATION_DATABASE_URL secret is empty or not configured.');
+            process.exit(1);
+          }
+
+          let parsed;
+          try {
+            parsed = new URL(rawUrl);
+          } catch {
+            console.error('::error::MIGRATION_DATABASE_URL is not a valid PostgreSQL URI.');
+            process.exit(1);
+          }
+
+          const extraSecretsToScrub = [];
+          if (parsed.password) {
+            extraSecretsToScrub.push(parsed.password);
+            try {
+              const decoded = decodeURIComponent(parsed.password);
+              if (decoded && decoded !== parsed.password) {
+                console.log(`::add-mask::${decoded}`);
+                extraSecretsToScrub.push(decoded);
+              }
+            } catch {
+              // Ignore malformed percent sequence
+            }
+          }
+
+          if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+            console.error(`::error::Invalid protocol "${parsed.protocol}". Expected postgres:// or postgresql://.`);
+            process.exit(1);
+          }
+
+          const port = parsed.port || '5432';
+          const portNumber = Number(port);
+          const pgbouncerFlag = parsed.searchParams.get('pgbouncer')?.toLowerCase();
+          if (port === '6543' || pgbouncerFlag === 'true') {
+            console.error('::error::Transaction Pooler (port 6543 / pgbouncer=true) is prohibited for DDL migration deployment. Use Session Pooler on port 5432.');
+            process.exit(1);
+          }
+          if (portNumber !== 5432) {
+            console.error(`::error::Unexpected migration port "${port}". Session Pooler port 5432 is required.`);
+            process.exit(1);
+          }
+
+          const host = parsed.hostname.toLowerCase();
+          const ipv4Records = await dns.resolve4(host).catch(() => []);
+          if (ipv4Records.length === 0) {
+            console.error('::error::Hostname did not resolve to any IPv4 (A) records on this runner. Use the IPv4-compatible Supavisor Session Pooler endpoint on port 5432.');
+            process.exit(1);
+          }
+
+          const tcpStart = Date.now();
+          await new Promise((resolve, reject) => {
+            const socket = net.createConnection({ host, port: 5432, family: 4 });
+            socket.setTimeout(8000);
+            socket.on('connect', () => {
+              socket.destroy();
+              resolve();
+            });
+            socket.on('timeout', () => {
+              socket.destroy();
+              reject(new Error('TCP connection to Session Pooler port 5432 timed out'));
+            });
+            socket.on('error', (err) => {
+              socket.destroy();
+              reject(new Error(`TCP connection failed (${err.code || 'ERR'})`));
+            });
+          });
+          console.log(JSON.stringify({
+            step: '2_session_pooler_5432_verified',
+            port: 5432,
+            ipv4RecordCount: ipv4Records.length,
+            latencyMs: Date.now() - tcpStart,
+          }));
+
+          function createPgClient() {
+            const cleanUrl = new URL(rawUrl);
+            const verifyFull = cleanUrl.searchParams.get('sslmode')?.toLowerCase() === 'verify-full';
+            if (!verifyFull) cleanUrl.searchParams.delete('sslmode');
+            cleanUrl.searchParams.delete('pgbouncer');
+            return new pg.Client({
+              connectionString: cleanUrl.toString(),
+              ssl: { rejectUnauthorized: verifyFull },
+              connectionTimeoutMillis: 10000,
+              query_timeout: 15000,
+            });
+          }
+
+          async function readPreDeploymentSnapshot() {
+            const client = createPgClient();
+            await client.connect();
+            try {
+              await client.query('BEGIN TRANSACTION READ ONLY');
+              const ping = await client.query('SELECT 1 AS select_one');
+              if (ping.rows[0]?.select_one !== 1) {
+                throw new Error('SELECT 1 did not return 1');
+              }
+              const meta = await client.query(`
+                SELECT
+                  current_setting('server_version') AS server_version,
+                  current_database() AS database_name,
+                  current_user AS connected_role,
+                  (SELECT count(*)::int FROM pg_tables WHERE schemaname = 'public') AS public_tables,
+                  (SELECT count(*)::int FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public' AND t.typtype = 'e') AS public_enums,
+                  (SELECT count(*)::int FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public') AS public_functions,
+                  (SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public') AS public_policies,
+                  EXISTS (
+                    SELECT 1 FROM pg_tables WHERE schemaname = 'supabase_migrations' AND tablename = 'schema_migrations'
+                  ) AS has_schema_migrations
+              `);
+              let appliedMigrations = 0;
+              if (meta.rows[0].has_schema_migrations) {
+                const mig = await client.query('SELECT count(*)::int AS cnt FROM supabase_migrations.schema_migrations');
+                appliedMigrations = mig.rows[0].cnt;
+              }
+              await client.query('ROLLBACK');
+              return { selectOne: 1, ...meta.rows[0], appliedMigrations };
+            } finally {
+              await client.end().catch(() => {});
+            }
+          }
+
+          // 3. Stop immediately if any unexpected remote schema objects or migration-history records exist
+          const preSnapshot = await readPreDeploymentSnapshot();
+          try {
+            assertCleanPreDeploymentSnapshot(preSnapshot);
+          } catch (err) {
+            console.error(`::error::${scrubSensitiveConnectionText(err.message, extraSecretsToScrub)}`);
+            process.exit(1);
+          }
+          console.log(JSON.stringify({
+            step: '3_clean_remote_prestate_verified',
+            ...preSnapshot,
+          }));
+
+          // 4. Execute a fresh dry-run before applying anything (no seed data)
+          const dryRunRes = spawnSync(
+            'supabase',
+            ['db', 'push', '--dry-run', '--workdir', repoRoot, '--output-format', 'json', `--remote=${rawUrl}`],
+            {
+              cwd: repoRoot,
+              encoding: 'utf8',
+              stdio: ['ignore', 'pipe', 'pipe'],
+            },
+          );
+
+          if (dryRunRes.error) {
+            console.error(`::error::Failed to spawn Supabase CLI dry-run: ${scrubSensitiveConnectionText(dryRunRes.error.message, extraSecretsToScrub)}`);
+            process.exit(1);
+          }
+
+          let parsedDryRun;
+          try {
+            parsedDryRun = parseSupabaseDryRunOutput({
+              stdout: dryRunRes.stdout ?? '',
+              stderr: dryRunRes.stderr ?? '',
+              exitCode: dryRunRes.status,
+            });
+            const postDryRunSnapshot = await readPreDeploymentSnapshot();
+            validateDryRunPreflightResult({
+              parsedDryRun,
+              localMigrations,
+              expectedMigrations: EXPECTED_PHASE2_MIGRATIONS,
+              expectedProjectRef,
+              configuredUsername: decodeURIComponent(parsed.username),
+              configuredHostname: host,
+              configuredPort: portNumber,
+              preSnapshot,
+              postSnapshot: postDryRunSnapshot,
+            });
+          } catch (err) {
+            console.error(`::error::Pre-deployment dry-run gate failed: ${scrubSensitiveConnectionText(err.message, extraSecretsToScrub)}`);
+            process.exit(1);
+          }
+
+          console.log(JSON.stringify({
+            step: '4_predeploy_dry_run_gate_passed',
+            pendingMigrations: parsedDryRun.migrations,
+            seedCount: parsedDryRun.seeds.length,
+          }));
+
+          // 5. Execute actual migration deployment (schema migrations only, zero seed data)
+          const pushRes = spawnSync(
+            'supabase',
+            ['db', 'push', '--yes', `--remote=${rawUrl}`],
+            {
+              cwd: repoRoot,
+              encoding: 'utf8',
+              stdio: ['ignore', 'pipe', 'pipe'],
+            },
+          );
+
+          const pushStdoutClean = scrubSensitiveConnectionText(pushRes.stdout ?? '', extraSecretsToScrub);
+          const pushStderrClean = scrubSensitiveConnectionText(pushRes.stderr ?? '', extraSecretsToScrub);
+
+          if (pushRes.error || pushRes.status !== 0) {
+            console.error(
+              `::error::supabase db push failed (status=${String(pushRes.status)}):\n${pushStderrClean}\n${pushStdoutClean}`,
+            );
+            process.exit(1);
+          }
+
+          console.log(JSON.stringify({
+            step: '5_migrations_pushed_successfully',
+            exitCode: pushRes.status,
+            sanitizedOutputLines: `${pushStderrClean}\n${pushStdoutClean}`
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter(Boolean),
+          }));
+
+          // 6. Comprehensive read-only post-deployment catalog & zero-seed verification
+          async function runPostDeploymentAudit() {
+            const client = createPgClient();
+            await client.connect();
+            try {
+              await client.query('BEGIN TRANSACTION READ ONLY');
+
+              const infoRes = await client.query(`
+                SELECT
+                  current_setting('server_version') AS server_version,
+                  current_database() AS database_name
+              `);
+
+              const tablesRes = await client.query(`
+                SELECT tablename, rowsecurity
+                FROM pg_tables
+                WHERE schemaname = 'public'
+                ORDER BY tablename
+              `);
+
+              const enumsRes = await client.query(`
+                SELECT count(*)::int AS cnt
+                FROM pg_type t
+                JOIN pg_namespace n ON n.oid = t.typnamespace
+                WHERE n.nspname = 'public' AND t.typtype = 'e'
+              `);
+
+              const policiesRes = await client.query(`
+                SELECT count(*)::int AS cnt
+                FROM pg_policies
+                WHERE schemaname = 'public'
+              `);
+
+              const migsRes = await client.query(`
+                SELECT version
+                FROM supabase_migrations.schema_migrations
+                ORDER BY version
+              `);
+
+              const fnsRes = await client.query(`
+                SELECT
+                  p.proname,
+                  (
+                    p.proconfig IS NULL
+                    OR NOT EXISTS (SELECT 1 FROM unnest(p.proconfig) cfg WHERE cfg LIKE 'search_path=%')
+                  ) AS has_mutable_search_path
+                FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'public'
+                ORDER BY p.proname
+              `);
+
+              const idxRes = await client.query(`
+                SELECT
+                  count(*)::int AS total_public_indexes,
+                  count(*) FILTER (
+                    WHERE indexname LIKE 'idx_%' OR indexname = 'uq_inventory_tx_order_stage'
+                  )::int AS explicit_operational_indexes
+                FROM pg_indexes
+                WHERE schemaname = 'public'
+              `);
+
+              const gistRes = await client.query(`
+                SELECT c.conname
+                FROM pg_constraint c
+                JOIN pg_namespace n ON n.oid = c.connamespace
+                WHERE n.nspname = 'public' AND c.contype = 'x'
+                ORDER BY c.conname
+              `);
+
+              const fkRes = await client.query(`
+                SELECT count(*)::int AS cnt
+                FROM pg_constraint c
+                JOIN pg_namespace n ON n.oid = c.connamespace
+                WHERE n.nspname = 'public' AND c.contype = 'f'
+              `);
+
+              const extRes = await client.query(`
+                SELECT e.extname, n.nspname AS schema_name
+                FROM pg_extension e
+                JOIN pg_namespace n ON n.oid = e.extnamespace
+                ORDER BY e.extname
+              `);
+
+              let totalRowsAcrossAllPublicTables = 0;
+              for (const row of tablesRes.rows) {
+                const safeIdent = `"${String(row.tablename).replace(/"/g, '""')}"`;
+                const cntRes = await client.query(`SELECT count(*)::int AS cnt FROM public.${safeIdent}`);
+                totalRowsAcrossAllPublicTables += cntRes.rows[0].cnt;
+              }
+
+              await client.query('ROLLBACK');
+
+              return {
+                serverVersion: infoRes.rows[0].server_version,
+                databaseName: infoRes.rows[0].database_name,
+                tableNames: tablesRes.rows.map((r) => r.tablename),
+                rlsEnabledTableCount: tablesRes.rows.filter((r) => r.rowsecurity === true).length,
+                enumCount: enumsRes.rows[0].cnt,
+                rlsPolicyCount: policiesRes.rows[0].cnt,
+                migrationVersions: migsRes.rows.map((r) => r.version),
+                functionNames: fnsRes.rows.map((r) => r.proname),
+                mutableSearchPathFunctionCount: fnsRes.rows.filter((r) => r.has_mutable_search_path).length,
+                explicitOperationalIndexCount: idxRes.rows[0].explicit_operational_indexes,
+                totalPublicIndexCount: idxRes.rows[0].total_public_indexes,
+                gistExclusionConstraintNames: gistRes.rows.map((r) => r.conname),
+                foreignKeyCount: fkRes.rows[0].cnt,
+                extensionsInExtensionsSchema: extRes.rows
+                  .filter((r) => r.schema_name === 'extensions')
+                  .map((r) => r.extname),
+                extensionsInPublicCount: extRes.rows.filter((r) => r.schema_name === 'public').length,
+                totalRowsAcrossAllPublicTables,
+              };
+            } finally {
+              await client.end().catch(() => {});
+            }
+          }
+
+          const postAudit = await runPostDeploymentAudit();
+          try {
+            validatePostDeploymentCatalogAudit(postAudit);
+          } catch (err) {
+            console.error(`::error::Post-deployment schema verification failed: ${scrubSensitiveConnectionText(err.message, extraSecretsToScrub)}`);
+            process.exit(1);
+          }
+
+          console.log(JSON.stringify({
+            step: '6_post_deployment_schema_verified',
+            tables: postAudit.tableNames.length,
+            rlsEnabledTables: postAudit.rlsEnabledTableCount,
+            enums: postAudit.enumCount,
+            rlsPolicies: postAudit.rlsPolicyCount,
+            migrationsRecorded: postAudit.migrationVersions.length,
+            functions: postAudit.functionNames.length,
+            mutableSearchPathFunctions: postAudit.mutableSearchPathFunctionCount,
+            explicitOperationalIndexes: postAudit.explicitOperationalIndexCount,
+            totalPublicIndexes: postAudit.totalPublicIndexCount,
+            gistExclusionConstraints: postAudit.gistExclusionConstraintNames.length,
+            foreignKeys: postAudit.foreignKeyCount,
+            extensionsInPublic: postAudit.extensionsInPublicCount,
+            totalRowsAcrossAllPublicTables: postAudit.totalRowsAcrossAllPublicTables,
+          }));
+
+          // 7. Write formatted Markdown deployment summary to GITHUB_STEP_SUMMARY
+          const summaryMarkdown = buildDeploymentSummaryMarkdown({
+            projectRef: expectedProjectRef,
+            cliVersion: '3.6.0',
+            audit: postAudit,
+          });
+
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summaryMarkdown}\n`, 'utf8');
+          }
+          console.log('\n' + summaryMarkdown);
+          EOF
