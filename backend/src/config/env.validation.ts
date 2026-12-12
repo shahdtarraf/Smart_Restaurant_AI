@@ -2,8 +2,8 @@
 
 /**
  * التحقق من متغيرات البيئة عند الإقلاع.
- * جميع متغيرات التكامل اختيارية في هذه المرحلة: غيابها لا يوقف الخادم،
- * بل يظهر كحالة `not_configured` في فحص الجاهزية.
+ * - `DATABASE_URL`: اتصال وقت التشغيل للخادم المستمر (يفضل Session Pooler على 5432 متى سمحت الشبكة، ويدعم 6543 كبديل متوافق).
+ * - `MIGRATION_DATABASE_URL`: اتصال منفصل اختياري مخصص حصراً لعمليات ترحيل المخطط (يُمنع استخدام المنفذ 6543 فيه).
  */
 export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
@@ -12,8 +12,40 @@ export const envValidationSchema = Joi.object({
   PORT: Joi.number().port().default(3000),
   CORS_ORIGIN: Joi.string().default('http://localhost:5173'),
 
-  DATABASE_URL: Joi.string().uri({ scheme: ['postgres', 'postgresql'] }).optional().allow(''),
-  SUPABASE_URL: Joi.string().uri().optional().allow(''),
+  DATABASE_URL: Joi.string()
+    .uri({ scheme: ['postgres', 'postgresql'] })
+    .optional()
+    .allow(''),
+  MIGRATION_DATABASE_URL: Joi.string()
+    .uri({ scheme: ['postgres', 'postgresql'] })
+    .pattern(/^(?!.*:6543(?:\/|\?|$)).*$/, {
+      name: 'session-or-direct-migration-port',
+    })
+    .optional()
+    .allow('')
+    .messages({
+      'string.pattern.name':
+        'MIGRATION_DATABASE_URL must use Session Pooler or Direct port 5432 (never Transaction Pooler port 6543)',
+    }),
+  DATABASE_SSL: Joi.string()
+    .valid('auto', 'true', 'false')
+    .default('auto'),
+
+  SUPABASE_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .optional()
+    .allow(''),
+  SUPABASE_PUBLISHABLE_KEY: Joi.string()
+    .pattern(/^(?!sb_secret_).*$/, { name: 'non-secret publishable key' })
+    .optional()
+    .allow('')
+    .messages({
+      'string.pattern.name':
+        'SUPABASE_PUBLISHABLE_KEY must not contain a secret key (sb_secret_*)',
+    }),
+  SUPABASE_SECRET_KEY: Joi.string().optional().allow(''),
+
+  // توافق رجعي اختياري مع التسمية القديمة إن وُجدت
   SUPABASE_ANON_KEY: Joi.string().optional().allow(''),
   SUPABASE_SERVICE_ROLE_KEY: Joi.string().optional().allow(''),
 

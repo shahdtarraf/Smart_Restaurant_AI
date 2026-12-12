@@ -1,0 +1,288 @@
+name: Supabase Migration Preflight (Read-Only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-migration-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight-dry-run:
+    name: Session Pooler 5432 & Supabase CLI 3.6.0 Dry-Run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install locked workspace dependencies
+        run: npm ci
+
+      - name: Setup Supabase CLI (pinned v3.6.0)
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.6.0
+
+      - name: Verify pinned Supabase CLI version
+        run: |
+          RAW_VER="$(supabase --version)"
+          ACTUAL_VER="$(printf '%s' "${RAW_VER}" | awk '{print $NF}')"
+          echo "Detected Supabase CLI version: ${ACTUAL_VER}"
+          if [ "${ACTUAL_VER}" != "3.6.0" ]; then
+            echo "::error::Expected Supabase CLI 3.6.0, got ${RAW_VER}"
+            exit 1
+          fi
+
+      - name: Verify Session Pooler 5432, Read-Only DB Identity, and 5-Migration Dry-Run
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+        run: |
+          node --input-type=module <<'EOF'
+          import net from 'node:net';
+          import dns from 'node:dns/promises';
+          import { execFileSync } from 'node:child_process';
+          import { createRequire } from 'node:module';
+
+          const require = createRequire(new URL('./backend/package.json', import.meta.url));
+          const pg = require('pg');
+
+          const EXPECTED_MIGRATIONS = [
+            '20261212000100_extensions_and_enums.sql',
+            '20261212000200_core_tables.sql',
+            '20261212000300_indexes_and_triggers.sql',
+            '20261212000400_atomic_functions.sql',
+            '20261212000500_rls_and_grants.sql',
+          ];
+
+          const scrub = (text) => {
+            if (!text) return '';
+            return String(text)
+              .replace(/postgres(?:ql)?:\/\/[^\s"']+/gi, '[REDACTED_URL]')
+              .replace(/:([^:@\s/]+)@/g, ':[REDACTED_PASSWORD]@');
+          };
+
+          const rawUrl = (process.env.MIGRATION_DATABASE_URL ?? '').trim();
+          if (!rawUrl) {
+            console.error('::error::MIGRATION_DATABASE_URL secret is empty or not configured.');
+            process.exit(1);
+          }
+
+          let parsed;
+          try {
+            parsed = new URL(rawUrl);
+          } catch {
+            console.error('::error::MIGRATION_DATABASE_URL is not a valid PostgreSQL URI.');
+            process.exit(1);
+          }
+
+          // Mask URL-decoded password as well in case special characters were percent-encoded
+          if (parsed.password) {
+            try {
+              const decoded = decodeURIComponent(parsed.password);
+              if (decoded && decoded !== parsed.password) {
+                console.log(`::add-mask::${decoded}`);
+              }
+            } catch {
+              // Ignore malformed percent sequence
+            }
+          }
+
+          if (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') {
+            console.error(`::error::Invalid protocol "${parsed.protocol}". Expected postgres:// or postgresql://.`);
+            process.exit(1);
+          }
+
+          const port = parsed.port || '5432';
+          const pgbouncerFlag = parsed.searchParams.get('pgbouncer')?.toLowerCase();
+          if (port === '6543' || pgbouncerFlag === 'true') {
+            console.error('::error::Transaction Pooler (port 6543 / pgbouncer=true) is strictly prohibited for migrations. Configure Session Pooler on port 5432.');
+            process.exit(1);
+          }
+          if (port !== '5432') {
+            console.error(`::error::Unexpected migration port "${port}". Expected Session Pooler or Direct port 5432.`);
+            process.exit(1);
+          }
+
+          const host = parsed.hostname.toLowerCase();
+          const isSessionPoolerHost = host.endsWith('.pooler.supabase.com');
+          const isDirectSupabaseHost = /^db\.[a-z0-9]+\.supabase\.co$/.test(host);
+
+          if (isDirectSupabaseHost) {
+            console.warn('::warning::Direct host (db.<ref>.supabase.co) detected. Standard GitHub Actions runners are IPv4-only; use Supavisor Session Pooler (*.pooler.supabase.com:5432) unless the Supabase IPv4 add-on is enabled.');
+          }
+
+          console.log(JSON.stringify({
+            step: 'endpoint_classification',
+            endpointType: isSessionPoolerHost
+              ? 'supavisor_session_pooler_5432'
+              : isDirectSupabaseHost
+                ? 'direct_endpoint_5432'
+                : 'custom_postgres_5432',
+            port: Number(port),
+          }));
+
+          // 1. DNS & TCP port 5432 reachability check
+          const ipv4Records = await dns.resolve4(host).catch(() => []);
+          if (ipv4Records.length === 0) {
+            console.error('::error::Hostname did not resolve to any IPv4 (A) records on this runner. Use the IPv4-compatible Supavisor Session Pooler endpoint on port 5432.');
+            process.exit(1);
+          }
+
+          const tcpStart = Date.now();
+          await new Promise((resolve, reject) => {
+            const socket = net.createConnection({ host, port: 5432, family: 4 });
+            socket.setTimeout(8000);
+            socket.on('connect', () => {
+              socket.destroy();
+              resolve();
+            });
+            socket.on('timeout', () => {
+              socket.destroy();
+              reject(new Error('TCP connection to port 5432 timed out'));
+            });
+            socket.on('error', (err) => {
+              socket.destroy();
+              reject(new Error(`TCP connection failed (${err.code || 'ERR'})`));
+            });
+          });
+          console.log(JSON.stringify({
+            step: 'tcp_5432_connectivity',
+            reachable: true,
+            ipv4RecordCount: ipv4Records.length,
+            latencyMs: Date.now() - tcpStart,
+          }));
+
+          // 2. Strictly read-only PostgreSQL identity & pre-state verification
+          async function readDatabaseSnapshot() {
+            const cleanUrl = new URL(rawUrl);
+            const verifyFull = cleanUrl.searchParams.get('sslmode')?.toLowerCase() === 'verify-full';
+            if (!verifyFull) cleanUrl.searchParams.delete('sslmode');
+            cleanUrl.searchParams.delete('pgbouncer');
+
+            const client = new pg.Client({
+              connectionString: cleanUrl.toString(),
+              ssl: { rejectUnauthorized: verifyFull },
+              connectionTimeoutMillis: 10000,
+              query_timeout: 10000,
+            });
+            await client.connect();
+            try {
+              await client.query('BEGIN TRANSACTION READ ONLY');
+              const ping = await client.query('SELECT 1 AS select_one');
+              if (ping.rows[0]?.select_one !== 1) {
+                throw new Error('SELECT 1 did not return 1');
+              }
+              const meta = await client.query(`
+                SELECT
+                  current_setting('server_version') AS server_version,
+                  current_database() AS database_name,
+                  current_user AS connected_role,
+                  (SELECT count(*)::int FROM pg_tables WHERE schemaname = 'public') AS public_tables,
+                  (SELECT count(*)::int FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public' AND t.typtype = 'e') AS public_enums,
+                  EXISTS (
+                    SELECT 1 FROM pg_tables WHERE schemaname = 'supabase_migrations' AND tablename = 'schema_migrations'
+                  ) AS has_schema_migrations
+              `);
+              let appliedMigrations = 0;
+              if (meta.rows[0].has_schema_migrations) {
+                const mig = await client.query('SELECT count(*)::int AS cnt FROM supabase_migrations.schema_migrations');
+                appliedMigrations = mig.rows[0].cnt;
+              }
+              await client.query('ROLLBACK');
+              return { selectOne: 1, ...meta.rows[0], appliedMigrations };
+            } finally {
+              await client.end().catch(() => {});
+            }
+          }
+
+          const preSnapshot = await readDatabaseSnapshot();
+          console.log(JSON.stringify({
+            step: 'readonly_db_identity_precheck',
+            ...preSnapshot,
+          }));
+
+          // 3. Run Supabase CLI 3.6.0 dry-run ONLY (never executes db push without --dry-run)
+          let cliRawOutput = '';
+          try {
+            cliRawOutput = execFileSync(
+              'supabase',
+              ['db', 'push', '--dry-run', `--remote=${rawUrl}`],
+              { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+            );
+          } catch (err) {
+            const combined = scrub(`${err.stdout ?? ''}\n${err.stderr ?? ''}\n${err.message ?? ''}`);
+            console.error(`::error::Supabase CLI dry-run failed:\n${combined}`);
+            process.exit(1);
+          }
+
+          const jsonLine = cliRawOutput
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .find((line) => line.startsWith('{') && line.endsWith('}'));
+
+          let detectedMigrations = [];
+          if (jsonLine) {
+            const parsedJson = JSON.parse(jsonLine);
+            if (parsedJson.dryRun !== true) {
+              console.error('::error::Expected dryRun=true in Supabase CLI output.');
+              process.exit(1);
+            }
+            if (Array.isArray(parsedJson.seeds) && parsedJson.seeds.length > 0) {
+              console.error('::error::Dry-run unexpectedly included seed files.');
+              process.exit(1);
+            }
+            detectedMigrations = parsedJson.migrations ?? [];
+          } else {
+            // Fallback parser for plain text output lines matching <timestamp>_<name>.sql
+            const matches = cliRawOutput.match(/\b20\d{12}_[a-z0-9_]+\.sql\b/g) ?? [];
+            detectedMigrations = Array.from(new Set(matches));
+          }
+
+          const matchesExpected =
+            detectedMigrations.length === EXPECTED_MIGRATIONS.length &&
+            EXPECTED_MIGRATIONS.every((name, idx) => detectedMigrations[idx] === name);
+
+          if (!matchesExpected) {
+            console.error(
+              `::error::Dry-run migration mismatch. Expected ${JSON.stringify(EXPECTED_MIGRATIONS)}, got ${JSON.stringify(detectedMigrations)}`,
+            );
+            process.exit(1);
+          }
+
+          console.log(JSON.stringify({
+            step: 'supabase_cli_dry_run_verified',
+            dryRun: true,
+            detectedCount: detectedMigrations.length,
+            migrations: detectedMigrations,
+          }));
+
+          // 4. Post-check confirming remote database remains completely unmodified
+          const postSnapshot = await readDatabaseSnapshot();
+          if (
+            postSnapshot.public_tables !== preSnapshot.public_tables ||
+            postSnapshot.public_enums !== preSnapshot.public_enums ||
+            postSnapshot.appliedMigrations !== preSnapshot.appliedMigrations
+          ) {
+            console.error('::error::Post-check detected unexpected remote state change!');
+            process.exit(1);
+          }
+
+          console.log(JSON.stringify({
+            step: 'readonly_immutability_postcheck',
+            unchanged: true,
+            public_tables: postSnapshot.public_tables,
+            public_enums: postSnapshot.public_enums,
+            appliedMigrations: postSnapshot.appliedMigrations,
+          }));
+          EOF

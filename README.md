@@ -4,7 +4,7 @@
 
 مستودع موحّد (**Monorepo**) لنظام إدارة مطاعم ذكي يجمع بين واجهة تفاعلية حديثة (**React + TypeScript + Vite**)، وخادم معياري (**NestJS + TypeScript**)، وقاعدة بيانات علائقية وبث لحظي (**PostgreSQL عبر Supabase**)، ومحرك أتمتة تدفقات العمل (**n8n Community Edition**)، وطبقة ذكاء اصطناعي هجينة (**Google Gemini API** + التحليل الإحصائي الحتمي).
 
-> **الحالة الحالية:** المرحلة 1 — تأسيس المشروع والبنية التحتية (**Phase 1: Project Foundation**). راجع [PROJECT_STATUS.md](./PROJECT_STATUS.md) و[TASKS.md](./TASKS.md).
+> **الحالة الحالية:** اكتمال التحقق النهائي من المرحلة 1 (بما في ذلك تشغيل حاويات Docker الحية) + جاهزية هندسة قاعدة البيانات للمرحلة 2 (**27 جدولاً**، الدوال الذرية، سياسات RLS، وبيانات محاكاة لـ 65 يوماً). راجع [PROJECT_STATUS.md](./PROJECT_STATUS.md) و[TASKS.md](./TASKS.md) و[docs/PHASE2_READINESS.md](./docs/PHASE2_READINESS.md).
 
 ---
 
@@ -39,17 +39,17 @@ Smart_Restaurant_AI/
 │   │   └── health/           # نقاط فحص الحياة والجاهزية (/health و /health/ready)
 │   ├── test/                 # اختبارات التكامل الشاملة (E2E عبر Vitest + Supertest)
 │   └── .env.example          # قالب متغيرات الخادم
-├── supabase/                 # إعدادات وترحيلات قاعدة البيانات (PostgreSQL / Supabase)
-│   ├── migrations/           # ملفات SQL للترحيل (تُبنى في المرحلة القادمة)
-│   ├── seed/                 # بيانات المحاكاة التجريبية (تُبنى لاحقاً)
-│   └── README.md             # دليل ربط Supabase السحابي أو المحلي
+├── supabase/                 # إعدادات وترحيلات قاعدة البيانات (PostgreSQL 16 / Supabase — 27 جدولاً)
+│   ├── migrations/           # 5 ملفات ترحيل SQL مرتبة (الأنواع، الجداول الـ 27، الفهارس، الدوال الذرية، RLS)
+│   ├── seed/                 # بيانات محاكاة اصطناعية لمدة 65 يوماً (01_synthetic_60day_restaurant_seed.sql)
+│   └── README.md             # دليل ربط وترحيل Supabase السحابي أو المحلي
 ├── n8n/                      # محرك أتمتة سير العمل (n8n Community Edition — المنفذ 5678)
 │   ├── workflows/            # ملفات JSON المُصدّرة للـ Workflows (تُبنى لاحقاً)
 │   ├── credentials/          # تنبيه أمني (يُمنع تخزين الأسرار في Git)
 │   └── README.md             # دليل تشغيل وإعداد n8n
 ├── docker/
 │   └── postgres/init/        # سكربت تهيئة قاعدة بيانات n8n الداخلية تلقائياً (LF)
-├── docs/                     # التوصيف الجامعي (PDF) وملخص القرارات المعمارية
+├── docs/                     # التوصيف الجامعي (PDF)، تصميم قاعدة البيانات، FINAL_ERD، وجاهزية المرحلة 2
 ├── docker-compose.yml        # تشغيل PostgreSQL 16 + n8n محلياً
 ├── .env.example              # قالب متغيرات Docker Compose في الجذر
 ├── PROJECT_STATUS.md         # حالة المشروع ونتائج الاختبارات الفعلية
@@ -177,7 +177,7 @@ npm run docker:down
 ## 6. ضوابط الأمان والمعمارية
 
 1. **حظر رفع الأسرار:** جميع ملفات `.env` و`.env.*` مستثناة عبر `.gitignore`؛ يُسمح فقط بقوالب `.env.example` الخالية من أي مفاتيح حقيقية.
-2. **عزل الصلاحيات:** مفتاح `SUPABASE_SERVICE_ROLE_KEY` و`GEMINI_API_KEY` و`N8N_WEBHOOK_SECRET` تُحفظ في البيئة الخلفية فقط ولا يجوز تمريرها إلى متغيرات `VITE_*` في الواجهة الأمامية.
+2. **عزل الصلاحيات:** مفتاح `SUPABASE_SECRET_KEY` (أو `SUPABASE_SERVICE_ROLE_KEY` سابقاً) و`DATABASE_URL` و`GEMINI_API_KEY` و`N8N_WEBHOOK_SECRET` تُحفظ في البيئة الخلفية (`backend/.env`) فقط، بينما لا تتلقى الواجهة الأمامية (`frontend/.env`) سوى `VITE_SUPABASE_URL` و`VITE_SUPABASE_PUBLISHABLE_KEY`.
 3. **مركزية قواعد العمل:** الخادم (`backend/`) هو المالك الوحيد للعمليات الذرية على البيانات، بينما يعمل `n8n` كمنسّق أتمتة خارجي يتخاطب مع الخادم عبر واجهات مؤمّنة.
 
 ---

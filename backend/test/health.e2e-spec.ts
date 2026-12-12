@@ -8,8 +8,13 @@ describe('Health (e2e)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    // بيئة اختبار بلا قاعدة بيانات ولا n8n: يجب أن يعمل liveness دائماً
+    // بيئة اختبار معزولة بلا قاعدة بيانات ولا n8n: يجب أن يعمل liveness دائماً
     process.env.DATABASE_URL = '';
+    process.env.SUPABASE_URL = '';
+    process.env.SUPABASE_PUBLISHABLE_KEY = '';
+    process.env.SUPABASE_SECRET_KEY = '';
+    process.env.SUPABASE_ANON_KEY = '';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = '';
     process.env.N8N_BASE_URL = 'http://127.0.0.1:1';
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication();

@@ -1,32 +1,92 @@
-# Supabase — بنية قاعدة البيانات
+# Supabase — دليل ترحيل قاعدة البيانات وبيانات المحاكاة (المرحلة الثانية)
 
-يعتمد المشروع على **PostgreSQL عبر Supabase**. في هذه المرحلة (Phase 1) نُجهّز بنية الاتصال فقط؛
-مخطط الجداول (21 جدولاً)، سياسات RLS، ودالة `create_order_atomic` ستُضاف كملفات Migration في المراحل القادمة.
+يحتوي هذا المجلد على التنفيذ الكامل والمصحح لقاعدة بيانات **نظام إدارة المطاعم الذكي القائم على AI Workflow** فوق محرك **PostgreSQL 17 / Supabase** (متوافق أيضاً مع PostgreSQL 16 المحلي)، بإجمالي **27 جدولاً علائقياً (3NF)** تدعم الأدوار الستة وجميع حالات الاستخدام الأربع عشرة.
 
-## الخيارات المتاحة
+> **مراجع التصميم المعماري:**
+> - التوثيق الهندسي الشامل: [docs/DATABASE_DESIGN.md](../docs/DATABASE_DESIGN.md)
+> - مخطط العلاقات النهائي (ERD): [docs/FINAL_ERD.md](../docs/FINAL_ERD.md)
+> - قائمة الجاهزية للمرحلة الثانية: [docs/PHASE2_READINESS.md](../docs/PHASE2_READINESS.md)
 
-### الخيار 1: مشروع Supabase سحابي (موصى به)
-1. أنشئ مشروعاً مجانياً في https://supabase.com
-2. من **Project Settings → API** انسخ: `Project URL`، `anon key`، `service_role key`.
-3. من **Project Settings → Database → Connection string** انسخ سلسلة الاتصال (يُفضّل Session pooler).
-4. ضعها في `backend/.env` (انظر `backend/.env.example`) وضع `URL` و`anon key` فقط في `frontend/.env`.
+---
 
-### الخيار 2: Supabase CLI محلياً
-```powershell
-npm i -g supabase   # أو استخدم npx supabase
-supabase init       # من داخل مجلد المشروع (ينشئ supabase/config.toml)
-supabase start      # يتطلب Docker
+## 1. هيكل ملفات الترحيل والبيانات الاصطناعية
+
+يجب تنفيذ ملفات الترحيل بالترتيب الزمني التصاعدي التالي:
+
+```text
+supabase/
+├── migrations/
+│   ├── 20261212000100_extensions_and_enums.sql   # الإضافات (pgcrypto, btree_gist)، التوافق مع auth، وأنواع ENUM
+│   ├── 20261212000200_core_tables.sql            # إنشاء الجداول الـ 27 والمفاتيح والقيود الصارمة
+│   ├── 20261212000300_indexes_and_triggers.sql   # الفهارس التشغيلية، منع الخصم المزدوج، وحماية سجل التدقيق
+│   ├── 20261212000400_atomic_functions.sql       # الدوال الذرية (FOR UPDATE) للطلبات والمخزون والمدفوعات
+│   └── 20261212000500_rls_and_grants.sql         # تفعيل RLS على الجداول الـ 27 وسياسات الأدوار الستة والصلاحيات
+└── seed/
+    └── 01_synthetic_60day_restaurant_seed.sql    # بيانات محاكاة اصطناعية لـ 65 يوماً (موسومة بوضوح كبيانات غير حقيقية)
 ```
-بعد التشغيل يعرض الأمر القيم المحلية (`API URL`, `DB URL`, `anon key`, `service_role key`).
 
-### الخيار 3: PostgreSQL المحلي من Docker Compose
-قاعدة `restaurant` متاحة عبر `docker compose up -d` على المنفذ 5432 لأغراض التطوير السريع:
-`postgresql://restaurant:<كلمة_المرور>@localhost:5432/restaurant`
+---
 
-## تحذيرات أمنية
-- `SUPABASE_SERVICE_ROLE_KEY` **سر خاص بالـ Backend فقط** ولا يجوز وضعه في `frontend/` أبداً.
-- لا ترفع أي ملف `.env` إلى Git.
+## 2. متطلبات الاتصال الآمن بـ Supabase السحابي
 
-## هيكل المجلد
-- `migrations/` — ملفات SQL مرتّبة زمنياً (تُضاف في Phase 2).
-- `seed/` — بيانات تجريبية موثّقة كبيانات محاكاة (تُضاف لاحقاً).
+### 2.1 متغيرات البيئة المطلوبة
+
+- **في `backend/.env` (خاص بالخادم الخلفي حصراً):**
+  - `SUPABASE_URL`: رابط المشروع (`https://<project_ref>.supabase.co`).
+  - `SUPABASE_PUBLISHABLE_KEY`: المفتاح العام القابل للنشر (`sb_publishable_...`).
+  - `SUPABASE_SECRET_KEY`: المفتاح السري للخادم (`sb_secret_...`) — **يُحظر تماماً وضعه في الواجهة الأمامية**.
+  - `DATABASE_URL`: رابط اتصال PostgreSQL (يُفضّل **Session Pooler** على المنفذ `5432` لدعم المعاملات الذرية وأقفال الصفوف `FOR UPDATE`).
+  - `DATABASE_SSL`: القيمة الافتراضية `auto` تفعل TLS تلقائياً لمضيفات `*.supabase.co` و`*.pooler.supabase.com` وتبقيه معطلاً لـ Docker المحلي.
+
+- **في `frontend/.env` (الواجهة الأمامية):**
+  - `VITE_SUPABASE_URL`
+  - `VITE_SUPABASE_PUBLISHABLE_KEY` فقط.
+
+### 2.2 ملاحظات حرجة حول سلسلة اتصال `DATABASE_URL`
+
+1. **ترميز الرموز الخاصة في كلمة المرور (URL-Encoding):** إذا احتوت كلمة مرور قاعدة البيانات على رموز مثل `@` أو `#` أو `%`، يجب ترميزها قبل وضعها في الرابط (مثلاً الرمز `@` يُكتب `%40`).
+2. **التحقق من مضيف المجمّع الفعلي (Pooler Hostname):** انسخ رابط **Session Pooler** حرفياً من لوحة تحكم Supabase (`Connect -> ORMs / Connection String -> Session Pooler`)، لأن البادئة الإقليمية تختلف من مشروع لآخر (`aws-0-<region>.pooler.supabase.com` أو `aws-1-<region>.pooler.supabase.com`).
+
+---
+
+## 3. طرق تطبيق ملفات الترحيل (Migrations)
+
+> **تنبيه تشغيلي:** لا تطبّق الترحيلات على قاعدة Supabase السحابية إلا بعد التحقق النهائي من بيانات الاتصال المحلية في `backend/.env`.
+
+### الطريقة أ: الاختبار المعزول محلياً عبر حاوية PostgreSQL في Docker (دون المساس بقاعدة `n8n`)
+
+```powershell
+# 1. إنشاء قاعدة اختبار مؤقتة معزولة
+docker exec restaurant_postgres psql -U restaurant -d postgres -c "CREATE DATABASE restaurant_migration_test;"
+
+# 2. تطبيق ملفات الترحيل الخمسة بالترتيب
+Get-ChildItem supabase\migrations\*.sql | Sort-Object Name | ForEach-Object {
+  Get-Content $_.FullName -Raw | docker exec -i restaurant_postgres psql -v ON_ERROR_STOP=1 -U restaurant -d restaurant_migration_test
+}
+
+# 3. تحميل بيانات المحاكاة الاصطناعية (65 يوماً)
+Get-Content supabase\seed\01_synthetic_60day_restaurant_seed.sql -Raw | docker exec -i restaurant_postgres psql -v ON_ERROR_STOP=1 -U restaurant -d restaurant_migration_test
+```
+
+### الطريقة ب: التطبيق الرسمي على مشروع Supabase السحابي عبر Supabase CLI (`v3.6.0+`)
+
+> **قاعدة إلزامية:** لا تستخدم منفذ **Transaction Pooler (`6543`)** لدفع الترحيلات الفعلية (`DDL`)؛ يجب أن يتم الدفع عبر **Session Pooler (`Port 5432`)** (من شبكة أو بيئة CI/CD مثل GitHub Actions تسمح بالاتصال الخارجي على TCP `5432`) لضمان جلسة PostgreSQL مستمرة وتسجيل النسخ ذرياً في `supabase_migrations.schema_migrations`.
+
+```powershell
+# خيار 1: التمرير الصريح لرابط Session Pooler المنفصل على المنفذ 5432 (بدون --include-seed)
+npx supabase@latest db push --dry-run "--remote=$env:MIGRATION_DATABASE_URL"
+npx supabase@latest db push "--remote=$env:MIGRATION_DATABASE_URL"
+npx supabase@latest migration list "--remote=$env:MIGRATION_DATABASE_URL"
+
+# خيار 2: عبر ربط المشروع (يتطلب أيضاً وصول TCP إلى المنفذ 5432)
+npx supabase@latest link --project-ref <PROJECT_REF>
+npx supabase@latest db push --dry-run --remote
+npx supabase@latest db push --remote
+npx supabase@latest migration list --remote
+```
+
+---
+
+## 4. تنبيه بخصوص بيانات المحاكاة (`seed/`)
+
+ملف `01_synthetic_60day_restaurant_seed.sql` يولّد **65 يوماً من النشاط التشغيلي المحاكى بالكامل** (موسوماً بـ `[SYNTHETIC]` ونطاق بريد `@synthetic-restaurant.local`) لأغراض اختبار التقارير والتوصيات والجدولة الذكية، ولا يمثل بيانات أي مطعم أو زبائن حقيقيين.
