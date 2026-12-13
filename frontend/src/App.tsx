@@ -1,5 +1,155 @@
+import { useEffect } from 'react'
+import AppNavbar from './components/AppNavbar'
+import ProtectedRoute from './components/ProtectedRoute'
+import AuthProvider from './context/AuthProvider'
+import { useAuth } from './context/useAuth'
+import ForgotPasswordPage from './pages/auth/ForgotPasswordPage'
+import LoginPage from './pages/auth/LoginPage'
+import ProfilePage from './pages/auth/ProfilePage'
+import RegisterPage from './pages/auth/RegisterPage'
+import ResetPasswordPage from './pages/auth/ResetPasswordPage'
 import HealthPage from './pages/HealthPage'
+import RoleWorkspacePage from './pages/workspaces/RoleWorkspacePage'
+import UsersManagementPage from './pages/workspaces/UsersManagementPage'
+import AppLink from './router/AppLink'
+import { navigateTo, useLocationPath } from './router/navigation'
+import './styles/auth.css'
+import { ROLE_HOME_PATH } from './types/auth'
+
+function HomeRedirect() {
+  const { user, isInitializing } = useAuth()
+
+  useEffect(() => {
+    if (isInitializing) return
+    if (user && user.accountStatus === 'active') {
+      navigateTo(ROLE_HOME_PATH[user.role], { replace: true })
+    } else {
+      navigateTo('/login', { replace: true })
+    }
+  }, [user, isInitializing])
+
+  return null
+}
+
+function AppRoutes() {
+  const { pathname } = useLocationPath()
+
+  switch (pathname) {
+    case '/':
+      return <HomeRedirect />
+    case '/login':
+      return <LoginPage />
+    case '/register':
+      return <RegisterPage />
+    case '/forgot-password':
+      return <ForgotPasswordPage />
+    case '/reset-password':
+      return <ResetPasswordPage />
+    case '/health':
+      return <HealthPage />
+    case '/profile':
+      return (
+        <ProtectedRoute>
+          <ProfilePage />
+        </ProtectedRoute>
+      )
+    case '/workspace/customer':
+      return (
+        <ProtectedRoute allowedRoles={['customer']}>
+          <RoleWorkspacePage
+            key={pathname}
+            endpoint="customer"
+            headingAr="بوابة الزبون الذكية"
+            descriptionAr="مرحباً بك في مساحتك الشخصية المعتمدة لدور الزبون؛ جميع بياناتك وتفضيلاتك معزولة ومحمية بسياسات RLS."
+          />
+        </ProtectedRoute>
+      )
+    case '/workspace/reception':
+      return (
+        <ProtectedRoute allowedRoles={['receptionist', 'manager', 'owner']}>
+          <RoleWorkspacePage
+            key={pathname}
+            endpoint="front-desk"
+            headingAr="لوحة الاستقبال وخدمة الصالة"
+            descriptionAr="مساحة عمل موظفي الاستقبال والإدارة لمتابعة الزبائن وخدمة الصالة."
+            showCustomerDirectory
+          />
+        </ProtectedRoute>
+      )
+    case '/workspace/kitchen':
+      return (
+        <ProtectedRoute allowedRoles={['kitchen_staff', 'manager', 'owner']}>
+          <RoleWorkspacePage
+            key={pathname}
+            endpoint="kitchen"
+            headingAr="مساحة عمليات طاقم المطبخ"
+            descriptionAr="مساحة محمية لطاقم المطبخ والإدارة التشغيلية."
+          />
+        </ProtectedRoute>
+      )
+    case '/workspace/inventory':
+      return (
+        <ProtectedRoute allowedRoles={['inventory_officer', 'manager', 'owner']}>
+          <RoleWorkspacePage
+            key={pathname}
+            endpoint="inventory"
+            headingAr="مساحة مسؤول المخزون والمستودع"
+            descriptionAr="مساحة محمية لمسؤول المخزون والإدارة لمتابعة المستودع وسلامة المواد."
+          />
+        </ProtectedRoute>
+      )
+    case '/workspace/management':
+      return (
+        <ProtectedRoute allowedRoles={['manager', 'owner']}>
+          <RoleWorkspacePage
+            key={pathname}
+            endpoint="management"
+            headingAr="لوحة مدير المطعم"
+            descriptionAr="مساحة الإدارة التشغيلية للإشراف على الكوادر والأقسام."
+          />
+        </ProtectedRoute>
+      )
+    case '/workspace/owner':
+      return (
+        <ProtectedRoute allowedRoles={['owner']}>
+          <RoleWorkspacePage
+            key={pathname}
+            endpoint="executive"
+            headingAr="لوحة مالك المطعم والحوكمة العليا"
+            descriptionAr="أعلى مستوى صلاحيات في المنظومة — تعيين الأدوار الستة وإدارة المديرين والحوكمة الكاملة."
+          />
+        </ProtectedRoute>
+      )
+    case '/admin/users':
+      return (
+        <ProtectedRoute allowedRoles={['manager', 'owner']}>
+          <UsersManagementPage />
+        </ProtectedRoute>
+      )
+    default:
+      return (
+        <section className="auth-shell" dir="rtl">
+          <div className="auth-card">
+            <h2>الصفحة غير موجودة — 404</h2>
+            <p className="muted-text">المسار المطلوب غير متوفر في التطبيق.</p>
+            <AppLink to="/" className="btn btn-primary">
+              العودة إلى الصفحة الرئيسية
+            </AppLink>
+          </div>
+        </section>
+      )
+  }
+}
 
 export default function App() {
-  return <HealthPage />
+  return (
+    <AuthProvider>
+      <div className="app-layout" dir="rtl">
+        <AppNavbar />
+        <main className="app-main">
+          <AppRoutes />
+        </main>
+      </div>
+    </AuthProvider>
+  )
 }

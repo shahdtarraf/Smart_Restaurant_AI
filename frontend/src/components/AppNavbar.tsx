@@ -1,0 +1,137 @@
+import { useAuth } from '../context/useAuth'
+import AppLink from '../router/AppLink'
+import { navigateTo, useLocationPath } from '../router/navigation'
+import { ROLE_HOME_PATH, ROLE_LABELS_AR, type UserRole } from '../types/auth'
+
+interface NavItem {
+  to: string
+  label: string
+  roles: UserRole[]
+}
+
+const PROTECTED_NAV_ITEMS: NavItem[] = [
+  {
+    to: '/workspace/customer',
+    label: 'بوابة الزبون',
+    roles: ['customer'],
+  },
+  {
+    to: '/workspace/reception',
+    label: 'الاستقبال والصالة',
+    roles: ['receptionist', 'manager', 'owner'],
+  },
+  {
+    to: '/workspace/kitchen',
+    label: 'شاشة المطبخ',
+    roles: ['kitchen_staff', 'manager', 'owner'],
+  },
+  {
+    to: '/workspace/inventory',
+    label: 'المخزون والمستودع',
+    roles: ['inventory_officer', 'manager', 'owner'],
+  },
+  {
+    to: '/workspace/management',
+    label: 'إدارة التشغيل',
+    roles: ['manager', 'owner'],
+  },
+  {
+    to: '/workspace/owner',
+    label: 'حوكمة المالك',
+    roles: ['owner'],
+  },
+  {
+    to: '/admin/users',
+    label: 'إدارة المستخدمين والأدوار',
+    roles: ['manager', 'owner'],
+  },
+]
+
+export default function AppNavbar() {
+  const { user, logout } = useAuth()
+  const { pathname } = useLocationPath()
+
+  const handleLogout = async () => {
+    await logout()
+    navigateTo('/login', { replace: true })
+  }
+
+  return (
+    <header className="top-navbar" dir="rtl">
+      <div className="top-navbar-inner">
+        <div className="brand-group">
+          <AppLink
+            to={user ? ROLE_HOME_PATH[user.role] : '/login'}
+            className="brand-title"
+          >
+            مطعم الذكاء المتكامل
+          </AppLink>
+          <span className="brand-tag">Smart Restaurant AI</span>
+        </div>
+
+        <nav className="nav-links" aria-label="التنقل الرئيسي">
+          {user ? (
+            <>
+              {PROTECTED_NAV_ITEMS.filter((item) =>
+                item.roles.includes(user.role),
+              ).map((item) => (
+                <AppLink
+                  key={item.to}
+                  to={item.to}
+                  className={`nav-link ${pathname === item.to ? 'active' : ''}`}
+                >
+                  {item.label}
+                </AppLink>
+              ))}
+              <AppLink
+                to="/profile"
+                className={`nav-link ${pathname === '/profile' ? 'active' : ''}`}
+              >
+                ملفي الشخصي
+              </AppLink>
+            </>
+          ) : (
+            <>
+              <AppLink
+                to="/login"
+                className={`nav-link ${pathname === '/login' ? 'active' : ''}`}
+              >
+                تسجيل الدخول
+              </AppLink>
+              <AppLink
+                to="/register"
+                className={`nav-link ${pathname === '/register' ? 'active' : ''}`}
+              >
+                إنشاء حساب زبون
+              </AppLink>
+            </>
+          )}
+          <AppLink
+            to="/health"
+            className={`nav-link ${pathname === '/health' ? 'active' : ''}`}
+          >
+            صحة النظام
+          </AppLink>
+        </nav>
+
+        {user && (
+          <div className="user-session-chip">
+            <div className="user-chip-meta">
+              <span className="user-chip-name">{user.fullName}</span>
+              <span className="role-pill pill-brand">
+                {ROLE_LABELS_AR[user.role]}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger-outline"
+              onClick={() => void handleLogout()}
+            >
+              خروج
+            </button>
+          </div>
+        )}
+      </div>
+    </header>
+  )
+}

@@ -1,56 +1,66 @@
 # تقرير حالة المشروع (PROJECT_STATUS)
 
 **المشروع:** نظام إدارة المطاعم الذكي القائم على AI Workflow  
-**المرحلة الحالية:** التحقق النهائي من المرحلة 1 + جاهزية هندسة قاعدة البيانات للمرحلة 2 (**Phase 1 Verified + Phase 2 Database Engineering Ready**)  
-**الحالة:** المرحلة 1 والاتصال السحابي بـ Supabase PostgreSQL عبر المنفذ `6543` (**Transaction Pooler**) ومحرّك `n8n` مكتملة ومُتحقق منها حياً (`GET /api/v1/health/ready -> HTTP 200 OK`) — وملفات ترحيل وبذر المرحلة 2 جاهزة للتطبيق (**Ready to Apply Phase 2 Migrations**)  
-**تاريخ التحديث:** 2026-12-12
+**المرحلة الحالية:** اكتمال المرحلة 3 — المصادقة وإدارة المستخدمين والصلاحيات (**Phase 3 — Authentication & User Management Completed & Verified**)  
+**الحالة:** المراحل 1 و2 و3 مكتملة ومُتحقق منها بالكامل؛ قاعدة البيانات السحابية منشورة على مشروع Supabase (`lhhcjkkjsbqvtzgekcay`) ونظام المصادقة والأدوار الستة وعزل البيانات (RLS) مُختبر حياً وبنسبة نجاح **100%** (`34/34` اختبار وحدات + `10/10` اختبارات تكامل E2E)  
+**تاريخ التحديث:** 2026-12-13
 
 ---
 
-## 1. ملخص ما تم إنجازه والتحقق منه
+## 1. ملخص المراحل المنجزة والمُتحقق منها
 
-### 1.1 التحقق النهائي من المرحلة 1 وتشغيل Docker الفعلي
-1. **سلامة المستودع والالتزام الأساسي (`35e6dc2`):** تم التحقق من جميع ملفات الأساس في `frontend/` (React 19 + TypeScript + Vite 8 + RTL) و`backend/` (NestJS 12 + TypeScript + `@nestjs/config` + `DatabaseModule` + `HealthModule` + `enableShutdownHooks()`).
-2. **تشخيص وحل تشغيل Docker المحلي:**
-   - تم التحقق من عمل محرك Docker Desktop (`v29.9.3`) وDocker Compose (`v5.7.0`) وسلامة تحليل DNS والوصول عبر HTTPS (`443`) إلى `registry-1.docker.io` و`auth.docker.io` و`docker.n8n.io`.
-   - تم سحب الصورتين الرسميتين `postgres:16-alpine` و`docker.n8n.io/n8nio/n8n:latest` وتشغيلهما عبر `npm run docker:up`.
-   - كلتا الحاويتين (`restaurant_postgres` و`restaurant_n8n`) تعملان بحالة **`healthy`**، وقاعدتا `restaurant` و`n8n` مهيأتان، وواجهة `n8n` متاحة وتستجيب بنجاح (`HTTP 200`) على `http://localhost:5678` و`http://localhost:5678/healthz`.
+### 1.1 المرحلة 1 — تأسيس المشروع والبنية التحتية (مكتملة)
+- مستودع موحّد (**Monorepo**) يضم `frontend/` (React 19 + TypeScript + Vite 8 + RTL)، و`backend/` (NestJS 12 + TypeScript + `@nestjs/config` + `DatabaseModule` + `HealthModule`)، و`supabase/`، و`n8n/`، و`docker/`.
+- توافق كامل في `DatabaseModule` مع **Supabase Supavisor Transaction Pooler (`Port 6543` + TLS)** وحظر العبارات المحضرة المسماة.
 
-### 1.2 تحديث تكامل Supabase ودعم التسميات الحديثة وSSL
-1. تحديث `backend/src/config/configuration.ts` و`env.validation.ts` و`database.module.ts` و`frontend/src/config/env.ts` وقوالب `.env.example` لاعتماد التسميات الحديثة لمفاتيح Supabase:
-   - الخادم الخلفي: `SUPABASE_URL`، و`SUPABASE_PUBLISHABLE_KEY`، و`SUPABASE_SECRET_KEY` (مع حماية برمجية ترفض وضع أي مفتاح `sb_secret_*` في المتغير العام)، و`DATABASE_URL`، و`DATABASE_SSL`.
-   - الواجهة الأمامية: `VITE_SUPABASE_URL` و`VITE_SUPABASE_PUBLISHABLE_KEY` حصراً.
-2. إضافة `resolvePgConnection()` و`assertTransactionPoolerSafeQuery()` في `DatabaseModule` لدعم اتصالات TLS/SSL لمجمّعات Supabase السحابية (`*.supabase.co` و`*.pooler.supabase.com`) والتوافق الكامل مع **Supavisor Transaction Pooler (`Port 6543`)** عبر حظر العبارات المُحضّرة المسماة (`Named Prepared Statements`) وأوامر الجلسة غير المدعومة (`PREPARE`, `LISTEN`, `DISCARD ALL`) وتوفير معاملات ذرية آمنة عبر `withTransaction()`.
-3. التحقق الحي من اتصال خادم NestJS بقاعدة Supabase PostgreSQL السحابية على المنفذ `6543` وتنفيذ `SELECT 1` بنجاح، والتحقق من استجابة `GET /api/v1/health/ready` بـ **`HTTP 200 OK`** (`{"status":"ok","dependencies":{"database":"up","n8n":"up"}}`).
+### 1.2 المرحلة 2 — قاعدة بيانات Supabase السحابية (منشورة ومُتحقق منها سحابياً)
+- نشر ناجح عبر **GitHub Actions** إلى مشروع Supabase السحابي (`lhhcjkkjsbqvtzgekcay`) لـ **5 إصدارات ترحيل مسجلة**:
+  - **27 جدولاً** علائقياً (3NF)، و**27/27 جدولاً** مفعّل عليها أمن مستوى الصف (**RLS**).
+  - **33 نوع `ENUM`**، و**61 سياسة RLS**، و**57 مفتاحاً أجنبياً**، و**16 دالة ومُشغّلاً (Triggers)** تشمل الدوال الذرية بأقفال `FOR UPDATE` ومشغلات منع تصعيد الصلاحيات.
 
-### 1.3 إعداد هندسة قاعدة البيانات الكاملة للمرحلة 2 (27 جدولاً)
-1. **إعادة حساب وتصحيح عدد الجداول النهائي:** تصحيح الرقم التقديري السابق (21 جدولاً) إلى العدد الفعلي الدقيق **27 جدولاً علائقياً (3NF)** تغطي جميع الأدوار الستة وحالات الاستخدام الـ 14.
-2. **التوثيق الهندسي ومخطط العلاقات:** إنشاء `docs/DATABASE_DESIGN.md`، و`docs/FINAL_ERD.md`، و`docs/PHASE2_READINESS.md`، وتحديث `supabase/README.md`.
-3. **ملفات الترحيل المرتبة (`supabase/migrations/`):** 5 ملفات SQL تشمل الأنواع، الجداول الـ 27، الفهارس (40 فهرساً)، القيود (`57` مفتاحاً أجنبياً + قيود `GiST` لمنع تداخل الحجوزات والورديات)، الدوال الذرية بأقفال الصفوف `FOR UPDATE` (`create_order_atomic`، `consume_order_inventory_atomic`، `cancel_order_atomic`، `restock_ingredient_atomic`، `record_payment_atomic`)، وتفعيل سياسات أمن الصفوف (**RLS**) على جميع الجداول الـ 27 (**59 سياسة**).
-4. **بيانات محاكاة اصطناعية لمدة 65 يوماً (`supabase/seed/01_synthetic_60day_restaurant_seed.sql`):** موسومة صراحةً كبيانات محاكاة اصطناعية (`[SYNTHETIC]`) وتغطي الجداول الـ 27 كافة.
+### 1.3 المرحلة 3 — المصادقة وإدارة المستخدمين والأدوار الستة (مكتملة ومُختبرة)
+1. **تكامل Supabase Auth الآمن (`backend/src/auth/supabase-auth.gateway.ts` و`frontend/src/lib/supabase.ts`):**
+   - فصل صارم بين عميل الخدمة الإداري في الخادم (`SUPABASE_SECRET_KEY` — خادم NestJS حصراً) والعملاء المؤقتين عديمي الحالة (`createEphemeralPublicClient`) لعمليات الدخول وتجديد الجلسة دون تلويث حالة الخادم، مع حارس أمان يمنع تسريب أي مفتاح `sb_secret_*` إلى الواجهة الأمامية.
+2. **حراس التحقق الخادمي وتفويض الأدوار الستة (`SupabaseAuthGuard` + `RolesGuard`):**
+   - التحقق الخادمي الإلزامي من رموز `Bearer JWT` عبر Supabase Auth وتحميل الدور وحالة الحساب من جدول `public.users` حصراً (عدم الثقة بأي دور أو ميتاداتا من الواجهة).
+   - دعم الأدوار الستة كافة: `customer` (زبون)، `receptionist` (موظف استقبال)، `kitchen_staff` (طاقم المطبخ)، `inventory_officer` (مسؤول المخزون)، `manager` (مدير المطعم)، `owner` (مالك المطعم).
+3. **دورة المصادقة وقفل الحساب واستعادة كلمة المرور (`AuthController` / `AuthService`):**
+   - تسجيل الزبائن (`POST /api/v1/auth/register`) بفرض الدور `customer` حصراً وإنشاء سجل `customer_profiles` ذرياً مع التراجع التلقائي عند أي تعارض.
+   - تسجيل الدخول (`POST /api/v1/auth/login`) والخروج الفوري لإبطال التوكن (`POST /api/v1/auth/logout`).
+   - قفل الحساب المؤقت لمدة **15 دقيقة** تلقائياً بعد **5 محاولات دخول فاشلة** (`403 ACCOUNT_LOCKED` مع `lockedUntil`) وفك القفل التلقائي بعد انقضاء المدة أو إدارياً.
+   - تجديد الجلسة (`POST /api/v1/auth/refresh`) مع فحص صلاحية حالة الحساب، واستعادة/إعادة تعيين كلمة المرور (`POST /api/v1/auth/forgot-password` و`POST /api/v1/auth/reset-password`) مع فك القفل المؤقت بعد الاستعادة الناجحة.
+4. **إدارة المستخدمين والموظفين ومنع تصعيد الصلاحيات (`UsersController` / `UsersService` / `WorkspacesController`):**
+   - ملف المستخدم الشخصي المعزول ذاتياً (`GET/PATCH /api/v1/users/me`) مع أنبوب تحقق صارم (`JoiValidationPipe`) يرفض أي حقول غير مصرح بها (`400 PRIVILEGED_OR_UNKNOWN_FIELD_REJECTED`).
+   - دليل الزبائن للاستقبال والإدارة (`GET /api/v1/users/customers`) مع عزل بيانات الموظفين عن الاستقبال (`403 CROSS_USER_ACCESS_DENIED`).
+   - إنشاء ودعوة الموظفين (`POST /api/v1/users/staff`) مع تراتبية صارمة: المدير ينشئ ويدير الأدوار التشغيلية فقط (`receptionist`, `kitchen_staff`, `inventory_officer`)، والمالك وحده ينشئ المديرين/المُلّاك ويعيّن الأدوار (`PATCH /api/v1/users/:id/role`) مع منع تخفيض الدور الذاتي أو القفل الذاتي.
+   - نقاط تحقق تفويض مساحات العمل للأدوار الستة (`/api/v1/workspaces/*`).
+5. **واجهات عربية (RTL) ومسارات محمية في React (`frontend/src/`):**
+   - إدارة الجلسة والتجديد التلقائي للتوكن عند انتهاء الصلاحية (`Single-Flight Token Refresh`) في `api.ts` و`AuthProvider.tsx`.
+   - مكوّن `ProtectedRoute.tsx` لحماية المسارات وعرض شاشات القفل الأمني وخطأ الصلاحيات `403` بالعربية.
+   - صفحات عربية متكاملة (`dir="rtl"`): الدخول، تسجيل زبون جديد، استعادة كلمة المرور، تعيين كلمة مرور جديدة (مع التقاط وتطهير رمز الاستعادة من رابط Supabase تلقائياً)، الملف الشخصي، مساحات العمل الست، ولوحة إدارة المستخدمين والأدوار.
 
 ---
 
 ## 2. نتائج الاختبارات الفعلية المُنفّذة (Actual Test Results)
 
-| الفحص / الاختبار | الأمر / الآلية | الحالة | التفاصيل الحقيقية |
+| الفحص / الاختبار | الأمر | الحالة | النتيجة الفعلية |
 |---|---|---|---|
-| **حماية ملفات الأسرار في Git** | `git check-ignore -v backend/.env frontend/.env .env` | **PASS** | جميع ملفات `.env` الثلاثة محجوبة عبر `.gitignore` ولم يُكشف أي سر |
-| **التدقيق البرمجي (Linter)** | `npm run lint` | **PASS** | `frontend`: 0 أخطاء / 0 تحذيرات — `backend`: 0 أخطاء / 0 تحذيرات (10 ملفات `--type-aware`) |
-| **البناء للإنتاج (Build)** | `npm run build` | **PASS** | تجميع كامل لكل من `backend` (`nest build`) و`frontend` (`tsc -b && vite build`) |
-| **اختبارات الوحدات (Unit Tests)** | `npm test` | **PASS** | `8/8` اختبارات ناجحة (`health.controller.spec.ts` + `database.module.spec.ts` شاملة فحص حماية Transaction Pooler) |
-| **اختبارات التكامل (E2E Tests)** | `npm run test:e2e` | **PASS** | `2/2` اختبارات ناجحة في بيئة معزولة (`GET /api/v1/health` و`GET /api/v1/health/ready`) |
-| **صحة تكوين Docker Compose** | `docker compose config` | **PASS** | تكوين سليم للخدمات والأحجام والشبكة وفحوصات الصحة |
-| **تشغيل حاويات Docker وفحصها** | `npm run docker:up` + `docker compose ps` | **PASS** | `restaurant_postgres` (`healthy` على `5432`) و`restaurant_n8n` (`healthy` على `5678` و`/healthz` يعيد `200 OK`) |
-| **اختبار الترحيلات والـ Seed على PostgreSQL 16 معزول** | قاعدة مؤقتة `restaurant_phase2_verify_tmp` | **PASS** | تطبيق 5 ملفات ترحيل + 65 يوم بيانات محاكاة على 27 جدولاً واختبار منع السالب والبيع المفرط والخصم المزدوج وتداخل الحجوزات وعزل RLS، ثم حذف القاعدة المؤقتة دون المساس بـ `n8n` |
-| **فحص واجهة Supabase HTTPS API** | `GET <SUPABASE_URL>/auth/v1/health` (منفذ `443`) | **PASS** | استجابة `HTTP 200` تؤكد صحة رابط المشروع ومفتاح API عبر HTTPS |
-| **اتصال NestJS الفعلي بـ Supabase PostgreSQL (`SELECT 1`)** | `DatabaseService.query('SELECT 1')` عبر `Port 6543` (`TLSv1.3`) | **PASS** | نجاح الاتصال والمصادقة وإرجاع `{"select_one":1,"db_name":"postgres"}` ومنع العبارات المحضرة المسماة |
-| **جاهزية المنظومة الكاملة الحية (`Readiness`)** | `GET /api/v1/health/ready` | **PASS** | استجابة **`HTTP 200 OK`** مع `{"status":"ok","dependencies":{"database":"up","n8n":"up"}}` |
-| **تطبيق الترحيلات على Supabase السحابي** | `supabase/migrations/*.sql` | **NOT RUN** | مؤجل عمداً التزاماً بنقطة التوقف المعتمدة قبل تطبيق الترحيلات السحابية |
+| **حماية الأسرار وملفات `.env`** | `git check-ignore -v .env backend/.env frontend/.env` | **PASS** | جميع ملفات `.env` مستثناة؛ لا يوجد أي مفتاح سري في الواجهة أو الحزمة المبنية |
+| **التدقيق البرمجي (Linter)** | `npm run lint` | **PASS** | `frontend`: 0 أخطاء / 0 تحذيرات (25 ملفاً) — `backend`: 0 أخطاء / 0 تحذيرات (33 ملفاً `--type-aware`) |
+| **البناء للإنتاج (Build)** | `npm run build` | **PASS** | بناء ناجح لكلٍّ من `backend` (`nest build`) و`frontend` (`tsc -b && vite build`) |
+| **اختبارات الوحدات (Unit Tests)** | `npm test` | **PASS** | **`34/34`** ناجحة عبر 6 ملفات اختبار (`auth.service`, `auth-guards`, `users.service`, `database.module`, `migration-preflight-parser`, `health.controller`) |
+| **اختبارات التكامل الشاملة (E2E)** | `npm run test:e2e` | **PASS** | **`10/10`** ناجحة عبر 3 ملفات E2E شاملة مصفوفة `6 أدوار × 6 مساحات = 36 طلباً`، القفل بعد 5 محاولات، انتهاء الجلسة والتجديد، ومنع تصعيد الصلاحيات |
+| **اختبار RLS الحي على Supabase PostgreSQL** | `backend/test/rls-isolation.e2e-spec.ts` | **PASS** | اختبار حي داخل معاملة `BEGIN..ROLLBACK` على مشروع Supabase السحابي يثبت عزل الزبائن وحجب `PRIVILEGE_ESCALATION_BLOCKED` للأدوار الستة |
+| **اختبار Supabase Auth السحابي الحي** | `backend/test/rls-isolation.e2e-spec.ts` | **PASS** | إنشاء مستخدم مؤقت فعلي في Supabase Auth، إصدار وتحقق خادمي من JWT، تجديد الجلسة، اختبار القفل، وحذف فوري نظيف |
 
 ---
 
-## 3. الخطوات التالية المباشرة للانتقال إلى تنفيذ المرحلة 2
+## 3. القيود التشغيلية الخارجية الموثّقة (External Configuration Notes)
 
-1. **تطبيق ملفات الترحيل الخمسة على قاعدة Supabase السحابية:** أصبح اتصال `DATABASE_URL` على المنفذ `6543` جاهزاً ومُتحققاً منه؛ يمكن الآن تطبيق ملفات `supabase/migrations/*.sql` بالترتيب متبوعةً بملف `supabase/seed/01_synthetic_60day_restaurant_seed.sql` عند الإذن ببدء التنفيذ السحابي للمرحلة 2.
-2. **إعداد حساب المالك المحلي لـ n8n:** زيارة `http://localhost:5678` في المتصفح وإنشاء حساب المالك المحلي لأول مرة (الحاوية تعمل وبحالة `healthy`).
+- **خدمة البريد الصادر (SMTP) لرسائل الاستعادة والدعوات في Supabase Auth:** مسار استعادة كلمة المرور (`forgot-password` -> `reset-password`) ودعوة الموظفين عبر البريد مبرمجان ومُختبران بالكامل، غير أن معدل إرسال الرسائل الفعلية في الإنتاج يخضع لحدود مرسل Supabase الافتراضي ما لم يُربط مزود **Custom SMTP** في لوحة تحكم مشروع Supabase السحابي.
+
+---
+
+## 4. الخطوة التنفيذية القادمة (بعد مراجعة تقرير المرحلة 3)
+
+- الانتقال إلى وحدة **إدارة الفئات وقائمة الطعام والوصفات المعيارية (Menu Management & Recipe / BOM)** دون المساس بترحيلات قاعدة البيانات المنشورة أو ضوابط المصادقة المعتمدة.

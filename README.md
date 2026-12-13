@@ -4,7 +4,7 @@
 
 مستودع موحّد (**Monorepo**) لنظام إدارة مطاعم ذكي يجمع بين واجهة تفاعلية حديثة (**React + TypeScript + Vite**)، وخادم معياري (**NestJS + TypeScript**)، وقاعدة بيانات علائقية وبث لحظي (**PostgreSQL عبر Supabase**)، ومحرك أتمتة تدفقات العمل (**n8n Community Edition**)، وطبقة ذكاء اصطناعي هجينة (**Google Gemini API** + التحليل الإحصائي الحتمي).
 
-> **الحالة الحالية:** اكتمال التحقق النهائي من المرحلة 1 (بما في ذلك تشغيل حاويات Docker الحية) + جاهزية هندسة قاعدة البيانات للمرحلة 2 (**27 جدولاً**، الدوال الذرية، سياسات RLS، وبيانات محاكاة لـ 65 يوماً). راجع [PROJECT_STATUS.md](./PROJECT_STATUS.md) و[TASKS.md](./TASKS.md) و[docs/PHASE2_READINESS.md](./docs/PHASE2_READINESS.md).
+> **الحالة الحالية:** اكتمال المراحل 1 و2 و3 بنجاح — البنية التحتية، ونشر قاعدة البيانات السحابية على Supabase (**27 جدولاً** مع **27/27 RLS** و**61 سياسة**)، ووحدة **المصادقة وإدارة المستخدمين والأدوار الستة (RBAC + Supabase Auth + واجهات RTL المحمية)** مع اجتياز كامل الاختبارات (`34/34` وحدات و`10/10` E2E شاملة فحص RLS الحي). راجع [PROJECT_STATUS.md](./PROJECT_STATUS.md) و[TASKS.md](./TASKS.md).
 
 ---
 
@@ -28,16 +28,23 @@ Smart_Restaurant_AI/
 ├── frontend/                 # الواجهة الأمامية (React 19 + TypeScript + Vite 8 — المنفذ 5173)
 │   ├── public/health.json    # نقطة فحص صحة الواجهة الساكنة
 │   ├── src/
-│   │   ├── config/           # قراءة متغيرات البيئة (VITE_*)
-│   │   ├── pages/            # صفحة فحص صحة الخدمات (HealthPage)
-│   │   └── services/         # عميل HTTP وخدمات الفحص
+│   │   ├── components/       # شريط التنقل الذكي وحارس المسارات المحمية (ProtectedRoute)
+│   │   ├── config/           # قراءة متغيرات البيئة العامة (VITE_*) مع حارس منع تسريب الأسرار
+│   │   ├── context/          # إدارة الجلسة والمصادقة والتجديد الاستباقي للتوكن (AuthProvider)
+│   │   ├── lib/              # عميل Supabase للمتصفح والتقاط رموز استعادة كلمة المرور
+│   │   ├── pages/            # واجهات المصادقة العربية (RTL)، مساحات الأدوار الستة، وفحص الصحة
+│   │   ├── router/           # موجه مسارات SPA خفيف ومكتوب بـ TypeScript
+│   │   └── services/         # عميل HTTP مع Single-Flight Refresh وخدمات المصادقة والمستخدمين
 │   └── .env.example          # قالب متغيرات الواجهة
 ├── backend/                  # الخادم الخلفي (NestJS 12 + TypeScript — المنفذ 3000، البادئة /api/v1)
 │   ├── src/
+│   │   ├── auth/             # تكامل Supabase Auth، حارسا JWT وRBAC، القفل المؤقت، واستعادة كلمة المرور
+│   │   ├── common/           # أنبوب التحقق الصارم JoiValidationPipe لمنع التعيين الجماعي وتصعيد الصلاحيات
 │   │   ├── config/           # إعدادات النظام والتحقق من البيئة عبر Joi
-│   │   ├── database/         # بنية الاتصال المزدوجة (pg Pool + Supabase service-role)
-│   │   └── health/           # نقاط فحص الحياة والجاهزية (/health و /health/ready)
-│   ├── test/                 # اختبارات التكامل الشاملة (E2E عبر Vitest + Supertest)
+│   │   ├── database/         # بنية الاتصال المزدوجة (pg Pool المتوافق مع Transaction Pooler + Supabase)
+│   │   ├── health/           # نقاط فحص الحياة والجاهزية العامة (/health و /health/ready)
+│   │   └── users/            # إدارة الملفات الشخصية، الموظفين، حالات الحساب، والأدوار الستة
+│   ├── test/                 # اختبارات التكامل الشاملة واختبارات عزل RLS الحية (Vitest + Supertest)
 │   └── .env.example          # قالب متغيرات الخادم
 ├── supabase/                 # إعدادات وترحيلات قاعدة البيانات (PostgreSQL 16 / Supabase — 27 جدولاً)
 │   ├── migrations/           # 5 ملفات ترحيل SQL مرتبة (الأنواع، الجداول الـ 27، الفهارس، الدوال الذرية، RLS)
