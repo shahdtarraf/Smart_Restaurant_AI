@@ -110,14 +110,35 @@ export default function RoleWorkspacePage({
                 </li>
               ))}
             </ul>
-            {(accessData.verifiedRole === 'manager' ||
-              accessData.verifiedRole === 'owner') && (
-              <div className="form-actions" style={{ marginTop: '1rem' }}>
-                <AppLink to="/admin/users" className="btn btn-primary">
-                  فتح لوحة إدارة المستخدمين والموظفين والأدوار
+            <div className="form-actions" style={{ marginTop: '1rem' }}>
+              {accessData.verifiedRole === 'customer' && (
+                <AppLink to="/menu" className="btn btn-primary">
+                  تصفح قائمة الطعام المتاحة
                 </AppLink>
-              </div>
-            )}
+              )}
+              {(accessData.verifiedRole === 'receptionist' ||
+                accessData.verifiedRole === 'kitchen_staff') && (
+                <AppLink to="/menu/items" className="btn btn-primary">
+                  فتح سجل الأصناف والوصفات التشغيلية
+                </AppLink>
+              )}
+              {accessData.verifiedRole === 'inventory_officer' && (
+                <AppLink to="/menu/ingredients" className="btn btn-primary">
+                  فتح دليل المواد الأولية والمكونات
+                </AppLink>
+              )}
+              {(accessData.verifiedRole === 'manager' ||
+                accessData.verifiedRole === 'owner') && (
+                <>
+                  <AppLink to="/menu/manage" className="btn btn-primary">
+                    فتح لوحة إدارة القائمة والوصفات (BOM)
+                  </AppLink>
+                  <AppLink to="/admin/users" className="btn btn-outline">
+                    إدارة المستخدمين والموظفين والأدوار
+                  </AppLink>
+                </>
+              )}
+            </div>
           </div>
         )}
       </section>

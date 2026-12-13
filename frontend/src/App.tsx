@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import AppNavbar from './components/AppNavbar'
 import ProtectedRoute from './components/ProtectedRoute'
 import AuthProvider from './context/AuthProvider'
@@ -10,11 +10,25 @@ import RegisterPage from './pages/auth/RegisterPage'
 import ResetPasswordPage from './pages/auth/ResetPasswordPage'
 import HealthPage from './pages/HealthPage'
 import RoleWorkspacePage from './pages/workspaces/RoleWorkspacePage'
-import UsersManagementPage from './pages/workspaces/UsersManagementPage'
 import AppLink from './router/AppLink'
 import { navigateTo, useLocationPath } from './router/navigation'
 import './styles/auth.css'
+import './styles/menu.css'
 import { ROLE_HOME_PATH } from './types/auth'
+
+const PublicMenuPage = lazy(() => import('./pages/menu/PublicMenuPage'))
+const MenuDashboardPage = lazy(() => import('./pages/menu/MenuDashboardPage'))
+const CategoriesManagementPage = lazy(
+  () => import('./pages/menu/CategoriesManagementPage'),
+)
+const MenuItemsPage = lazy(() => import('./pages/menu/MenuItemsPage'))
+const IngredientsCatalogPage = lazy(
+  () => import('./pages/menu/IngredientsCatalogPage'),
+)
+const RecipeBomPage = lazy(() => import('./pages/menu/RecipeBomPage'))
+const UsersManagementPage = lazy(
+  () => import('./pages/workspaces/UsersManagementPage'),
+)
 
 function HomeRedirect() {
   const { user, isInitializing } = useAuth()
@@ -34,9 +48,51 @@ function HomeRedirect() {
 function AppRoutes() {
   const { pathname } = useLocationPath()
 
+  const recipeRouteMatch = /^\/menu\/items\/([0-9a-fA-F-]{36})\/recipe$/.exec(
+    pathname,
+  )
+  if (recipeRouteMatch) {
+    const targetItemId = recipeRouteMatch[1]
+    return (
+      <ProtectedRoute allowedRoles={['kitchen_staff', 'manager', 'owner']}>
+        <RecipeBomPage key={targetItemId} menuItemId={targetItemId} />
+      </ProtectedRoute>
+    )
+  }
+
   switch (pathname) {
     case '/':
       return <HomeRedirect />
+    case '/menu':
+      return <PublicMenuPage />
+    case '/menu/manage':
+      return (
+        <ProtectedRoute allowedRoles={['manager', 'owner']}>
+          <MenuDashboardPage />
+        </ProtectedRoute>
+      )
+    case '/menu/categories':
+      return (
+        <ProtectedRoute allowedRoles={['manager', 'owner']}>
+          <CategoriesManagementPage />
+        </ProtectedRoute>
+      )
+    case '/menu/items':
+      return (
+        <ProtectedRoute
+          allowedRoles={['receptionist', 'kitchen_staff', 'manager', 'owner']}
+        >
+          <MenuItemsPage />
+        </ProtectedRoute>
+      )
+    case '/menu/ingredients':
+      return (
+        <ProtectedRoute
+          allowedRoles={['inventory_officer', 'manager', 'owner']}
+        >
+          <IngredientsCatalogPage />
+        </ProtectedRoute>
+      )
     case '/login':
       return <LoginPage />
     case '/register':
@@ -147,7 +203,15 @@ export default function App() {
       <div className="app-layout" dir="rtl">
         <AppNavbar />
         <main className="app-main">
-          <AppRoutes />
+          <Suspense
+            fallback={
+              <p className="muted-text" style={{ padding: '1rem 0' }}>
+                جارٍ تحميل الواجهة…
+              </p>
+            }
+          >
+            <AppRoutes />
+          </Suspense>
         </main>
       </div>
     </AuthProvider>

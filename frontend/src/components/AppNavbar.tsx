@@ -16,6 +16,11 @@ const PROTECTED_NAV_ITEMS: NavItem[] = [
     roles: ['customer'],
   },
   {
+    to: '/menu',
+    label: 'قائمة الطعام',
+    roles: ['customer'],
+  },
+  {
     to: '/workspace/reception',
     label: 'الاستقبال والصالة',
     roles: ['receptionist', 'manager', 'owner'],
@@ -29,6 +34,21 @@ const PROTECTED_NAV_ITEMS: NavItem[] = [
     to: '/workspace/inventory',
     label: 'المخزون والمستودع',
     roles: ['inventory_officer', 'manager', 'owner'],
+  },
+  {
+    to: '/menu/items',
+    label: 'الأصناف والوصفات',
+    roles: ['receptionist', 'kitchen_staff'],
+  },
+  {
+    to: '/menu/ingredients',
+    label: 'دليل المكونات',
+    roles: ['inventory_officer'],
+  },
+  {
+    to: '/menu/manage',
+    label: 'إدارة القائمة والوصفات',
+    roles: ['manager', 'owner'],
   },
   {
     to: '/workspace/management',
@@ -92,6 +112,12 @@ export default function AppNavbar() {
             </>
           ) : (
             <>
+              <AppLink
+                to="/menu"
+                className={`nav-link ${pathname === '/menu' ? 'active' : ''}`}
+              >
+                قائمة الطعام
+              </AppLink>
               <AppLink
                 to="/login"
                 className={`nav-link ${pathname === '/login' ? 'active' : ''}`}

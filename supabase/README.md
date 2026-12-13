@@ -90,3 +90,17 @@ npx supabase@latest migration list --remote
 ## 4. تنبيه بخصوص بيانات المحاكاة (`seed/`)
 
 ملف `01_synthetic_60day_restaurant_seed.sql` يولّد **65 يوماً من النشاط التشغيلي المحاكى بالكامل** (موسوماً بـ `[SYNTHETIC]` ونطاق بريد `@synthetic-restaurant.local`) لأغراض اختبار التقارير والتوصيات والجدولة الذكية، ولا يمثل بيانات أي مطعم أو زبائن حقيقيين.
+
+---
+
+## 5. إعداد حاوية Supabase Storage لصور أصناف القائمة (`menu-assets` — المرحلة 4)
+
+جميع عمليات رفع وحذف صور أصناف القائمة تمر **حصراً عبر الخادم الخلفي (`POST/DELETE /api/v1/menu/items/:id/image`)** المحمي بـ `SupabaseAuthGuard` و`@Roles('manager', 'owner')` مع فحص التوقيع الثنائي للملفات (`Magic Bytes: JPEG / PNG / WebP`) وحد الحجم الأقصى (`2 MiB`)، دون منح الواجهة الأمامية أي صلاحية كتابة مباشرة على Storage ودون كشف `SUPABASE_SECRET_KEY`.
+
+لتفعيل رفع الملفات السحابية المباشر في لوحة تحكم مشروع Supabase (`Storage -> New Bucket`):
+1. **اسم الحاوية (Bucket Name):** `menu-assets` (أو اضبط المتغير الاختياري `SUPABASE_MENU_IMAGES_BUCKET` في `backend/.env`).
+2. **نوع القراءة:** `Public bucket = true` (لعرض روابط صور الأطباق العامة في `menu_items.image_url`).
+3. **القيود الموصى بها للحاوية:**
+   - `File size limit`: `2MB`
+   - `Allowed MIME types`: `image/jpeg, image/png, image/webp`
+4. **سياسات الكتابة والحذف (`storage.objects`):** لا حاجة لإضافة أي سياسة `INSERT/UPDATE/DELETE` لدورَي `anon` أو `authenticated`، لأن الخادم الخلفي وحده يملك حق الكتابة والحذف عبر عميل `SUPABASE_SECRET_KEY` بعد التحقق الصارم من صلاحية المدير أو المالك.

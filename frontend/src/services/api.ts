@@ -92,6 +92,7 @@ async function executeSingleFlightRefresh(refreshToken: string): Promise<AuthSes
 export interface ApiRequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   body?: unknown
+  formData?: FormData
   timeoutMs?: number
   skipAuth?: boolean
   allow503Body?: boolean
@@ -104,7 +105,8 @@ export async function apiRequest<T>(
   const {
     method = 'GET',
     body,
-    timeoutMs = 12_000,
+    formData,
+    timeoutMs = 15_000,
     skipAuth = false,
     allow503Body = false,
   } = options
@@ -126,7 +128,7 @@ export async function apiRequest<T>(
     const headers: Record<string, string> = {
       Accept: 'application/json',
     }
-    if (body !== undefined) {
+    if (body !== undefined && !formData) {
       headers['Content-Type'] = 'application/json'
     }
     if (accessToken) {
@@ -136,7 +138,11 @@ export async function apiRequest<T>(
     return fetch(`${env.apiBaseUrl}${path}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: formData
+        ? formData
+        : body !== undefined
+          ? JSON.stringify(body)
+          : undefined,
       signal: AbortSignal.timeout(timeoutMs),
     })
   }
@@ -201,5 +207,39 @@ export async function apiPatch<T>(
     method: 'PATCH',
     body,
     timeoutMs: options.timeoutMs,
+  })
+}
+
+export async function apiPut<T>(
+  path: string,
+  body: unknown,
+  options: { timeoutMs?: number } = {},
+): Promise<T> {
+  return apiRequest<T>(path, {
+    method: 'PUT',
+    body,
+    timeoutMs: options.timeoutMs,
+  })
+}
+
+export async function apiDelete<T>(
+  path: string,
+  options: { timeoutMs?: number } = {},
+): Promise<T> {
+  return apiRequest<T>(path, {
+    method: 'DELETE',
+    timeoutMs: options.timeoutMs,
+  })
+}
+
+export async function apiUploadFormData<T>(
+  path: string,
+  formData: FormData,
+  options: { timeoutMs?: number } = {},
+): Promise<T> {
+  return apiRequest<T>(path, {
+    method: 'POST',
+    formData,
+    timeoutMs: options.timeoutMs ?? 25_000,
   })
 }
