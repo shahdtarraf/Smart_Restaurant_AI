@@ -1,0 +1,186 @@
+/* تنسيقات المرحلة 5 — إدارة المخزون والمستودع وحركات المواد (Responsive RTL) */
+
+.inventory-split-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-normal {
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid #bbf7d0;
+}
+
+.status-low {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid #fde68a;
+}
+
+.status-critical,
+.status-out_of_stock {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid #fecaca;
+}
+
+.delta-positive {
+  color: var(--success);
+  font-weight: 700;
+  direction: ltr;
+  display: inline-block;
+}
+
+.delta-negative {
+  color: var(--danger);
+  font-weight: 700;
+  direction: ltr;
+  display: inline-block;
+}
+
+.delta-neutral {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.op-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 0.85rem;
+}
+
+.op-tab-btn {
+  padding: 0.55rem 1.05rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.op-tab-btn:hover {
+  border-color: var(--brand-primary);
+  color: var(--text-primary);
+}
+
+.op-tab-btn.active {
+  background: var(--brand-primary);
+  color: #ffffff;
+  border-color: var(--brand-primary);
+}
+
+.stock-preview-box {
+  background: #f8fafc;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.1rem;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.88rem;
+}
+
+.alert-list-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.inventory-alert-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 1rem 1.15rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.85rem;
+}
+
+.inventory-alert-card.severity-critical {
+  border-right: 4px solid var(--danger);
+  background: #fffafa;
+}
+
+.inventory-alert-card.severity-warning {
+  border-right: 4px solid var(--warning);
+  background: #fffdf7;
+}
+
+.schema-notice-box {
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  color: #115e59;
+  border-radius: 10px;
+  padding: 0.85rem 1.05rem;
+  font-size: 0.88rem;
+  margin-top: 1rem;
+}
+
+.detail-drawer-panel {
+  background: #f8fafc;
+  border: 1px solid var(--brand-primary);
+  border-radius: 12px;
+  padding: 1.25rem;
+  margin-top: 1.25rem;
+}
+
+.supplier-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+}
+
+.supplier-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.idem-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.idem-row .field-input {
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  .inventory-split-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .idem-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

@@ -10,6 +10,11 @@ import {
   removeRecipeComponentApi,
   replaceMenuItemRecipeApi,
 } from '../../services/menuService'
+import { fetchBomAvailabilityApi } from '../../services/inventoryService'
+import {
+  type MenuBomAvailabilityItem,
+  STOCK_STATUS_LABELS_AR,
+} from '../../types/inventory'
 import type {
   IngredientItem,
   RecipeResponse,
@@ -27,6 +32,8 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
   const canEditRecipe = user?.role === 'manager' || user?.role === 'owner'
 
   const [recipe, setRecipe] = useState<RecipeResponse | null>(null)
+  const [bomAvailability, setBomAvailability] =
+    useState<MenuBomAvailabilityItem | null>(null)
   const [catalogIngredients, setCatalogIngredients] = useState<IngredientItem[]>(
     [],
   )
@@ -53,22 +60,37 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
     )
   }
 
+  const refreshBomAvailability = async () => {
+    try {
+      const list = await fetchBomAvailabilityApi()
+      setBomAvailability(list.find((b) => b.menuItemId === menuItemId) ?? null)
+    } catch {
+      // لا نُفشل صفحة الوصفة إذا تعذر جلب التوفر الحي
+    }
+  }
+
   useEffect(() => {
     let cancelled = false
 
     const loadData = async () => {
       try {
-        const [loadedRecipe, ingRes] = await Promise.all([
+        const [loadedRecipe, ingRes, bomRes] = await Promise.all([
           fetchMenuItemRecipeApi(menuItemId),
           canEditRecipe
             ? fetchIngredientsApi({ isActive: true, page: 1, pageSize: 100 })
             : Promise.resolve(null),
+          fetchBomAvailabilityApi().catch(() => null),
         ])
         if (cancelled) return
         setRecipe(loadedRecipe)
         syncDraftFromRecipe(loadedRecipe)
         if (ingRes) {
           setCatalogIngredients(ingRes.items)
+        }
+        if (bomRes) {
+          setBomAvailability(
+            bomRes.find((b) => b.menuItemId === menuItemId) ?? null,
+          )
         }
       } catch (err) {
         if (!cancelled) {
@@ -137,6 +159,7 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
       setNewWaste('0')
       setNewOptional(false)
       setFeedback('تمت إضافة المكون إلى الوصفة وإعادة حساب التكلفة والهامش حتمياً')
+      void refreshBomAvailability()
     } catch (err) {
       setErrorMsg(
         err instanceof ApiError ? err.message : 'تعذّر إضافة المكون للوصفة',
@@ -187,6 +210,7 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
       setFeedback(
         'تم حفظ الوصفة المعيارية ذرياً (Database Transaction) وتحديث حسابات التكلفة والربحية',
       )
+      void refreshBomAvailability()
     } catch (err) {
       setErrorMsg(
         err instanceof ApiError ? err.message : 'تعذّر حفظ تعديلات الوصفة',
@@ -205,6 +229,7 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
       setRecipe(updated)
       syncDraftFromRecipe(updated)
       setFeedback('تم حذف المكون من الوصفة وإعادة احتساب التكلفة')
+      void refreshBomAvailability()
     } catch (err) {
       setErrorMsg(
         err instanceof ApiError ? err.message : 'تعذّر إزالة المكون من الوصفة',
@@ -255,6 +280,52 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
         ) : (
           recipe && (
             <>
+              {bomAvailability && bomAvailability.hasRecipe && (
+                <div
+                  className={`alert-banner ${
+                    !bomAvailability.canPrepareAtLeastOne
+                      ? 'alert-error'
+                      : bomAvailability.lowStockIngredients.length > 0
+                        ? 'alert-warning'
+                        : 'alert-success'
+                  }`}
+                  style={{ marginBottom: '1rem' }}
+                >
+                  <div>
+                    <strong>
+                      التوفر الحي في المخزون (BOM):{' '}
+                      {bomAvailability.theoreticalPreparablePortions !== null
+                        ? `${bomAvailability.theoreticalPreparablePortions} حصة قابلة للتحضير نظرياً`
+                        : 'بلا مكونات إلزامية'}
+                    </strong>
+                    {bomAvailability.limitingIngredient && (
+                      <span>
+                        {' '}
+                        • المكون المُقيِّد:{' '}
+                        <strong>
+                          {bomAvailability.limitingIngredient.nameAr}
+                        </strong>{' '}
+                        (متاح {bomAvailability.limitingIngredient.availableQty}{' '}
+                        {bomAvailability.limitingIngredient.unit} / يلزم{' '}
+                        {bomAvailability.limitingIngredient.requiredPerPortion}{' '}
+                        {bomAvailability.limitingIngredient.unit} للحصة)
+                      </span>
+                    )}
+                  </div>
+                  {bomAvailability.lowStockIngredients.length > 0 && (
+                    <div style={{ marginTop: '0.35rem' }}>
+                      مكونات منخفضة أو حرجة أو نافدة:{' '}
+                      {bomAvailability.lowStockIngredients
+                        .map(
+                          (l) =>
+                            `${l.nameAr} (${STOCK_STATUS_LABELS_AR[l.stockStatus]} — ${l.availableQty} ${l.unit})`,
+                        )
+                        .join('، ')}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {recipe.viewMode === 'financial' && (
                 <>
                   <div className="kpi-grid" style={{ marginBottom: '1rem' }}>
@@ -431,6 +502,7 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
                           <th>الهدر (%)</th>
                           <th>الكمية الفعلية شاملة الهدر</th>
                           <th>الإلزامية</th>
+                          <th>حالة المخزون</th>
                           {recipe.viewMode === 'financial' && (
                             <>
                               <th>تكلفة الوحدة</th>
@@ -443,6 +515,14 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
                       <tbody>
                         {recipe.components.map((comp, index) => {
                           const draft = draftRows[index]
+                          const lowInfo =
+                            bomAvailability?.lowStockIngredients.find(
+                              (l) => l.ingredientId === comp.ingredientId,
+                            )
+                          const unavailInfo =
+                            bomAvailability?.unavailableIngredients.find(
+                              (u) => u.ingredientId === comp.ingredientId,
+                            )
                           return (
                             <tr key={comp.ingredientId}>
                               <td>
@@ -535,6 +615,25 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
                                   'اختياري'
                                 ) : (
                                   'أساسي'
+                                )}
+                              </td>
+                              <td>
+                                {unavailInfo ? (
+                                  <span className="status-badge status-out_of_stock">
+                                    غير كافٍ ({unavailInfo.availableQty}{' '}
+                                    {unavailInfo.unit})
+                                  </span>
+                                ) : lowInfo ? (
+                                  <span
+                                    className={`status-badge status-${lowInfo.stockStatus}`}
+                                  >
+                                    {STOCK_STATUS_LABELS_AR[lowInfo.stockStatus]}{' '}
+                                    ({lowInfo.availableQty} {lowInfo.unit})
+                                  </span>
+                                ) : (
+                                  <span className="status-badge status-normal">
+                                    متوفر
+                                  </span>
                                 )}
                               </td>
                               {recipe.viewMode === 'financial' &&

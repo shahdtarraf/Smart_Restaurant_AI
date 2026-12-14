@@ -1249,38 +1249,46 @@ export class PgMenuRepository implements MenuRepository {
     isActive: boolean;
   }): Promise<IngredientDto> {
     try {
-      const insertRes = await this.database.query<{ id: string }>(
-        `
-          INSERT INTO public.ingredients (
-            code,
-            name_ar,
-            name_en,
-            unit,
-            unit_cost,
-            storage_category,
-            allergen_info,
-            is_perishable,
-            shelf_life_days,
-            supplier_name,
-            is_active
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-          RETURNING id
-        `,
-        [
-          params.code,
-          params.nameAr,
-          params.nameEn,
-          params.unit,
-          params.unitCost,
-          params.storageCategory,
-          params.allergenInfo,
-          params.isPerishable,
-          params.shelfLifeDays,
-          params.supplierName,
-          params.isActive,
-        ],
-      );
-      const created = await this.findIngredientById(insertRes.rows[0].id);
+      const createdId = await this.database.withTransaction(async (client) => {
+        const insertRes = await client.query<{ id: string }>(
+          `
+            INSERT INTO public.ingredients (
+              code,
+              name_ar,
+              name_en,
+              unit,
+              unit_cost,
+              storage_category,
+              allergen_info,
+              is_perishable,
+              shelf_life_days,
+              supplier_name,
+              is_active
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+            RETURNING id
+          `,
+          [
+            params.code,
+            params.nameAr,
+            params.nameEn,
+            params.unit,
+            params.unitCost,
+            params.storageCategory,
+            params.allergenInfo,
+            params.isPerishable,
+            params.shelfLifeDays,
+            params.supplierName,
+            params.isActive,
+          ],
+        );
+        const newId = insertRes.rows[0].id;
+        await client.query(
+          `INSERT INTO public.inventory_stock (ingredient_id) VALUES ($1) ON CONFLICT (ingredient_id) DO NOTHING`,
+          [newId],
+        );
+        return newId;
+      });
+      const created = await this.findIngredientById(createdId);
       if (!created) throw new Error('Failed to load created ingredient');
       return created;
     } catch (error) {

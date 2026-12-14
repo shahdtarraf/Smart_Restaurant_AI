@@ -31,8 +31,13 @@ const PROTECTED_NAV_ITEMS: NavItem[] = [
     roles: ['kitchen_staff', 'manager', 'owner'],
   },
   {
-    to: '/workspace/inventory',
-    label: 'المخزون والمستودع',
+    to: '/inventory/stock',
+    label: 'توفر المكونات والبلاغات',
+    roles: ['kitchen_staff'],
+  },
+  {
+    to: '/inventory',
+    label: 'إدارة المخزون والمستودع',
     roles: ['inventory_officer', 'manager', 'owner'],
   },
   {
@@ -98,7 +103,13 @@ export default function AppNavbar() {
                 <AppLink
                   key={item.to}
                   to={item.to}
-                  className={`nav-link ${pathname === item.to ? 'active' : ''}`}
+                  className={`nav-link ${
+                    pathname === item.to ||
+                    (item.to === '/inventory' &&
+                      pathname.startsWith('/inventory'))
+                      ? 'active'
+                      : ''
+                  }`}
                 >
                   {item.label}
                 </AppLink>

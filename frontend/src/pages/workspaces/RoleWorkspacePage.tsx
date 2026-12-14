@@ -116,22 +116,39 @@ export default function RoleWorkspacePage({
                   تصفح قائمة الطعام المتاحة
                 </AppLink>
               )}
-              {(accessData.verifiedRole === 'receptionist' ||
-                accessData.verifiedRole === 'kitchen_staff') && (
+              {accessData.verifiedRole === 'receptionist' && (
                 <AppLink to="/menu/items" className="btn btn-primary">
-                  فتح سجل الأصناف والوصفات التشغيلية
+                  فتح سجل الأصناف المتاحة
                 </AppLink>
               )}
+              {accessData.verifiedRole === 'kitchen_staff' && (
+                <>
+                  <AppLink to="/inventory/stock" className="btn btn-primary">
+                    التوفر التشغيلي للمخزون وبلاغات النقص
+                  </AppLink>
+                  <AppLink to="/menu/items" className="btn btn-outline">
+                    فتح سجل الأصناف والوصفات التشغيلية
+                  </AppLink>
+                </>
+              )}
               {accessData.verifiedRole === 'inventory_officer' && (
-                <AppLink to="/menu/ingredients" className="btn btn-primary">
-                  فتح دليل المواد الأولية والمكونات
-                </AppLink>
+                <>
+                  <AppLink to="/inventory" className="btn btn-primary">
+                    فتح لوحة قيادة المخزون والمستودع
+                  </AppLink>
+                  <AppLink to="/menu/ingredients" className="btn btn-outline">
+                    فتح دليل المواد الأولية والمكونات
+                  </AppLink>
+                </>
               )}
               {(accessData.verifiedRole === 'manager' ||
                 accessData.verifiedRole === 'owner') && (
                 <>
-                  <AppLink to="/menu/manage" className="btn btn-primary">
-                    فتح لوحة إدارة القائمة والوصفات (BOM)
+                  <AppLink to="/inventory" className="btn btn-primary">
+                    لوحة إدارة المخزون والمستودع
+                  </AppLink>
+                  <AppLink to="/menu/manage" className="btn btn-outline">
+                    لوحة إدارة القائمة والوصفات (BOM)
                   </AppLink>
                   <AppLink to="/admin/users" className="btn btn-outline">
                     إدارة المستخدمين والموظفين والأدوار

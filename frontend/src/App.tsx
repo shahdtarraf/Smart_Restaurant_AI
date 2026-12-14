@@ -14,6 +14,7 @@ import AppLink from './router/AppLink'
 import { navigateTo, useLocationPath } from './router/navigation'
 import './styles/auth.css'
 import './styles/menu.css'
+import './styles/inventory.css'
 import { ROLE_HOME_PATH } from './types/auth'
 
 const PublicMenuPage = lazy(() => import('./pages/menu/PublicMenuPage'))
@@ -26,6 +27,33 @@ const IngredientsCatalogPage = lazy(
   () => import('./pages/menu/IngredientsCatalogPage'),
 )
 const RecipeBomPage = lazy(() => import('./pages/menu/RecipeBomPage'))
+const InventoryDashboardPage = lazy(
+  () => import('./pages/inventory/InventoryDashboardPage'),
+)
+const InventoryStockListPage = lazy(
+  () => import('./pages/inventory/InventoryStockListPage'),
+)
+const IngredientDetailPage = lazy(
+  () => import('./pages/inventory/IngredientDetailPage'),
+)
+const StockOperationsPage = lazy(
+  () => import('./pages/inventory/StockOperationsPage'),
+)
+const StockAdjustmentsAndCountPage = lazy(
+  () => import('./pages/inventory/StockAdjustmentsAndCountPage'),
+)
+const InventoryMovementsPage = lazy(
+  () => import('./pages/inventory/InventoryMovementsPage'),
+)
+const InventoryAlertsPage = lazy(
+  () => import('./pages/inventory/InventoryAlertsPage'),
+)
+const SuppliersProcurementPage = lazy(
+  () => import('./pages/inventory/SuppliersProcurementPage'),
+)
+const InventoryReportsPage = lazy(
+  () => import('./pages/inventory/InventoryReportsPage'),
+)
 const UsersManagementPage = lazy(
   () => import('./pages/workspaces/UsersManagementPage'),
 )
@@ -56,6 +84,27 @@ function AppRoutes() {
     return (
       <ProtectedRoute allowedRoles={['kitchen_staff', 'manager', 'owner']}>
         <RecipeBomPage key={targetItemId} menuItemId={targetItemId} />
+      </ProtectedRoute>
+    )
+  }
+
+  const ingredientDetailMatch =
+    /^\/inventory\/stock\/([0-9a-fA-F-]{36})$/.exec(pathname)
+  if (ingredientDetailMatch) {
+    const targetIngredientId = ingredientDetailMatch[1]
+    return (
+      <ProtectedRoute
+        allowedRoles={[
+          'kitchen_staff',
+          'inventory_officer',
+          'manager',
+          'owner',
+        ]}
+      >
+        <IngredientDetailPage
+          key={targetIngredientId}
+          ingredientId={targetIngredientId}
+        />
       </ProtectedRoute>
     )
   }
@@ -91,6 +140,80 @@ function AppRoutes() {
           allowedRoles={['inventory_officer', 'manager', 'owner']}
         >
           <IngredientsCatalogPage />
+        </ProtectedRoute>
+      )
+    case '/inventory':
+      return (
+        <ProtectedRoute
+          allowedRoles={['inventory_officer', 'manager', 'owner']}
+        >
+          <InventoryDashboardPage />
+        </ProtectedRoute>
+      )
+    case '/inventory/stock':
+      return (
+        <ProtectedRoute
+          allowedRoles={[
+            'kitchen_staff',
+            'inventory_officer',
+            'manager',
+            'owner',
+          ]}
+        >
+          <InventoryStockListPage />
+        </ProtectedRoute>
+      )
+    case '/inventory/operations':
+      return (
+        <ProtectedRoute
+          allowedRoles={['inventory_officer', 'manager', 'owner']}
+        >
+          <StockOperationsPage />
+        </ProtectedRoute>
+      )
+    case '/inventory/adjustments':
+      return (
+        <ProtectedRoute
+          allowedRoles={['inventory_officer', 'manager', 'owner']}
+        >
+          <StockAdjustmentsAndCountPage />
+        </ProtectedRoute>
+      )
+    case '/inventory/movements':
+      return (
+        <ProtectedRoute
+          allowedRoles={['inventory_officer', 'manager', 'owner']}
+        >
+          <InventoryMovementsPage />
+        </ProtectedRoute>
+      )
+    case '/inventory/alerts':
+      return (
+        <ProtectedRoute
+          allowedRoles={[
+            'kitchen_staff',
+            'inventory_officer',
+            'manager',
+            'owner',
+          ]}
+        >
+          <InventoryAlertsPage />
+        </ProtectedRoute>
+      )
+    case '/inventory/suppliers':
+      return (
+        <ProtectedRoute
+          allowedRoles={['inventory_officer', 'manager', 'owner']}
+        >
+          <SuppliersProcurementPage />
+        </ProtectedRoute>
+      )
+    case '/inventory/reports':
+      return (
+        <ProtectedRoute
+          allowedRoles={['inventory_officer', 'manager', 'owner']}
+        >
+          <InventoryReportsPage />
         </ProtectedRoute>
       )
     case '/login':
