@@ -1,6 +1,9 @@
+import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../context/useAuth'
+import { useDomainRealtime } from '../hooks/useDomainRealtime'
 import AppLink from '../router/AppLink'
 import { navigateTo, useLocationPath } from '../router/navigation'
+import { notificationsApi } from '../services/phase8Service'
 import { ROLE_HOME_PATH, ROLE_LABELS_AR, type UserRole } from '../types/auth'
 
 interface NavItem {
@@ -105,11 +108,72 @@ const PROTECTED_NAV_ITEMS: NavItem[] = [
     label: 'إدارة المستخدمين والأدوار',
     roles: ['manager', 'owner'],
   },
+  {
+    to: '/analytics',
+    label: 'التحليلات والتنبؤ',
+    roles: ['manager', 'owner'],
+  },
+  {
+    to: '/ai-assistant',
+    label: 'المساعد الذكي AI',
+    roles: ['manager', 'owner'],
+  },
+  {
+    to: '/automation',
+    label: 'أتمتة n8n',
+    roles: ['manager', 'owner'],
+  },
+  {
+    to: '/staff',
+    label: 'جدولة الموظفين',
+    roles: ['manager', 'owner'],
+  },
+  {
+    to: '/staff/my-schedule',
+    label: 'وردياتي',
+    roles: ['receptionist', 'kitchen_staff', 'inventory_officer'],
+  },
+  {
+    to: '/reports',
+    label: 'التقارير المتقدمة',
+    roles: ['inventory_officer', 'manager', 'owner'],
+  },
 ]
 
 export default function AppNavbar() {
   const { user, logout } = useAuth()
   const { pathname } = useLocationPath()
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [notifTick, setNotifTick] = useState(0)
+
+  const triggerNotifRefresh = useCallback(() => {
+    setNotifTick((t) => t + 1)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!user || user.accountStatus !== 'active') {
+      return () => {
+        cancelled = true
+      }
+    }
+    void notificationsApi
+      .getUnreadCount()
+      .then((res) => {
+        if (!cancelled) setUnreadCount(res.unreadCount)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [user, pathname, notifTick])
+
+  useDomainRealtime({
+    channelName: user ? `user-notifications:${user.id}` : 'noop',
+    enabled: Boolean(user && user.accountStatus === 'active'),
+    onAuthoritativeRefresh: triggerNotifRefresh,
+    fallbackPollMs: 45_000,
+  })
 
   const handleLogout = async () => {
     await logout()
@@ -155,6 +219,19 @@ export default function AppNavbar() {
                   {item.label}
                 </AppLink>
               ))}
+              <AppLink
+                to="/notifications"
+                className={`nav-link nav-bell-link ${
+                  pathname === '/notifications' ? 'active' : ''
+                }`}
+              >
+                <span>الإشعارات</span>
+                {unreadCount > 0 && (
+                  <span className="nav-bell-badge" aria-label="إشعارات غير مقروءة">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </AppLink>
               <AppLink
                 to="/profile"
                 className={`nav-link ${pathname === '/profile' ? 'active' : ''}`}

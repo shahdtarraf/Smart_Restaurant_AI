@@ -17,6 +17,7 @@ import './styles/menu.css'
 import './styles/inventory.css'
 import './styles/orders.css'
 import './styles/phase7.css'
+import './styles/phase8.css'
 import { ROLE_HOME_PATH } from './types/auth'
 
 const PublicMenuPage = lazy(() => import('./pages/menu/PublicMenuPage'))
@@ -103,6 +104,23 @@ const PaymentsHistoryPage = lazy(
 )
 const OperationsFinancialReportsPage = lazy(
   () => import('./pages/billing/OperationsFinancialReportsPage'),
+)
+const NotificationsCenterPage = lazy(
+  () => import('./pages/notifications/NotificationsCenterPage'),
+)
+const AiAssistantPage = lazy(() => import('./pages/ai/AiAssistantPage'))
+const AutomationCenterPage = lazy(
+  () => import('./pages/automation/AutomationCenterPage'),
+)
+const AnalyticsForecastingPage = lazy(
+  () => import('./pages/analytics/AnalyticsForecastingPage'),
+)
+const StaffSchedulingPage = lazy(
+  () => import('./pages/staff/StaffSchedulingPage'),
+)
+const MySchedulePage = lazy(() => import('./pages/staff/MySchedulePage'))
+const AdvancedReportsPage = lazy(
+  () => import('./pages/reports/AdvancedReportsPage'),
 )
 
 function HomeRedirect() {
@@ -454,6 +472,59 @@ function AppRoutes() {
       return (
         <ProtectedRoute allowedRoles={['receptionist', 'manager', 'owner']}>
           <OperationsFinancialReportsPage />
+        </ProtectedRoute>
+      )
+    case '/notifications':
+      return (
+        <ProtectedRoute>
+          <NotificationsCenterPage />
+        </ProtectedRoute>
+      )
+    case '/ai-assistant':
+      return (
+        <ProtectedRoute allowedRoles={['manager', 'owner']}>
+          <AiAssistantPage />
+        </ProtectedRoute>
+      )
+    case '/automation':
+      return (
+        <ProtectedRoute allowedRoles={['manager', 'owner']}>
+          <AutomationCenterPage />
+        </ProtectedRoute>
+      )
+    case '/analytics':
+      return (
+        <ProtectedRoute allowedRoles={['manager', 'owner']}>
+          <AnalyticsForecastingPage />
+        </ProtectedRoute>
+      )
+    case '/staff':
+    case '/staff/swaps':
+      return (
+        <ProtectedRoute allowedRoles={['manager', 'owner']}>
+          <StaffSchedulingPage />
+        </ProtectedRoute>
+      )
+    case '/staff/my-schedule':
+      return (
+        <ProtectedRoute
+          allowedRoles={[
+            'receptionist',
+            'kitchen_staff',
+            'inventory_officer',
+            'manager',
+            'owner',
+          ]}
+        >
+          <MySchedulePage />
+        </ProtectedRoute>
+      )
+    case '/reports':
+      return (
+        <ProtectedRoute
+          allowedRoles={['inventory_officer', 'manager', 'owner']}
+        >
+          <AdvancedReportsPage />
         </ProtectedRoute>
       )
     case '/login':

@@ -4,7 +4,7 @@
 
 مستودع موحّد (**Monorepo**) لنظام إدارة مطاعم ذكي يجمع بين واجهة تفاعلية حديثة (**React + TypeScript + Vite**)، وخادم معياري (**NestJS + TypeScript**)، وقاعدة بيانات علائقية وبث لحظي (**PostgreSQL عبر Supabase**)، ومحرك أتمتة تدفقات العمل (**n8n Community Edition**)، وطبقة ذكاء اصطناعي هجينة (**Google Gemini API** + التحليل الإحصائي الحتمي).
 
-> **الحالة الحالية:** اكتمال المراحل 1 و2 و3 و4 و5 و6 و7 بنجاح — البنية التحتية، ونشر قاعدة البيانات السحابية على Supabase (**27 جدولاً** مع **27/27 RLS** و**61 سياسة**)، ووحدة **المصادقة وإدارة المستخدمين والأدوار الستة**، ووحدة **إدارة قائمة الطعام والمكونات والوصفات المعيارية (Menu & BOM)**، ووحدة **إدارة المخزون والمستودع وحركات المواد وتقييم المورّدين وتكامل الوصفات (Phase 5)**، ووحدة **إدارة الطلبات، سلة التسوق POS، التكامل الذري مع المخزون، وشاشة المطبخ الحية KDS مع البث اللحظي Realtime (Phase 6)**، ووحدة **الطاولات وخريطة المطعم، الحجوزات، قائمة الانتظار، الفواتير، المدفوعات الذرية، وفواتير PDF العربية (Phase 7)** مع اجتياز كامل الاختبارات (`91/91` وحدات و`31/31` E2E وتزامن حي وعزل RLS). راجع [PROJECT_STATUS.md](./PROJECT_STATUS.md) و[TASKS.md](./TASKS.md).
+> **الحالة الحالية:** اكتمال جميع المراحل الثماني المخططة (**Phases 1–8 Complete & Verified**) — البنية التحتية، قاعدة بيانات Supabase السحابية (**27 جدولاً** مع **27/27 RLS** و**61 سياسة**)، المصادقة والأدوار الستة، القائمة والوصفات BOM، المخزون الذري، الطلبات وKDS الحي، الطاولات والحجوزات وقائمة الانتظار والفوترة وفواتير PDF العربية، و**المرحلة الثامنة: مركز الإشعارات الذكي، محرك أتمتة n8n بـ HMAC و6 تدفقات مُصدّرة، المساعد الذكي Google Gemini AI بأدوات القراءة فقط، التحليلات والتنبؤ الإحصائي المربوط بـ BOM، جدولة الموظفين والورديات، و10 تقارير إدارية بتصدير PDF عربي RTL وExcel XLSX وCSV**، مع اجتياز كامل الاختبارات (`119/119` وحدات و`36/36` E2E وتزامن حي وعزل RLS). راجع [PROJECT_STATUS.md](./PROJECT_STATUS.md)، [TASKS.md](./TASKS.md)، و[docs/PHASE8_ARCHITECTURE_AND_GUIDE.md](./docs/PHASE8_ARCHITECTURE_AND_GUIDE.md).
 
 ---
 
@@ -39,16 +39,22 @@ Smart_Restaurant_AI/
 │   └── .env.example          # قالب متغيرات الواجهة
 ├── backend/                  # الخادم الخلفي (NestJS 12 + TypeScript — المنفذ 3000، البادئة /api/v1)
 │   ├── src/
+│   │   ├── ai/               # المساعد الذكي عبر Google Gemini (@google/genai)، أدوات التحليل للقراءة فقط، وحماية Prompt Injection
+│   │   ├── analytics/        # التحليلات الحقيقية (مبيعات، مخزون، قائمة/BOM، حجوزات، فوترة) ومحرك التنبؤ الإحصائي
 │   │   ├── auth/             # تكامل Supabase Auth، حارسا JWT وRBAC، القفل المؤقت، واستعادة كلمة المرور
+│   │   ├── automation/       # محرك أتمتة n8n، توقيع HMAC-SHA256، حماية Replay، Idempotency، ونقاط /internal/n8n/*
 │   │   ├── billing/          # الفواتير بـ Snapshot ثابت، الأرقام المتسلسلة، الحاسبة المالية الدقيقة، المدفوعات الذرية، الاسترجاعات، الإلغاء، ومولّد PDF العربي (RTL)
 │   │   ├── common/           # أنبوب التحقق الصارم JoiValidationPipe، مساعد توقيت المطعم (timezone.helper)، وناشر البث اللحظي (OperationsRealtimeModule)
-│   │   ├── config/           # إعدادات النظام (المطعم، التوقيت، الحجوزات، الفوترة والعملة والضريبة) والتحقق عبر Joi
+│   │   ├── config/           # إعدادات النظام (المطعم، التوقيت، الحجوزات، الفوترة، n8n، Gemini، الجدولة) والتحقق عبر Joi
 │   │   ├── database/         # بنية الاتصال المزدوجة (pg Pool المتوافق مع Transaction Pooler + Supabase)
 │   │   ├── health/           # نقاط فحص الحياة والجاهزية العامة (/health و /health/ready)
 │   │   ├── inventory/        # إدارة المخزون الذرية، تحويل الوحدات، الجرد، الدفتر، التنبيهات، المورّدون، وتقييم المخزون
 │   │   ├── menu/             # إدارة الفئات، الأصناف، المكونات، الوصفات وحساب التكلفة/الهامش الحتمي، وصور Storage
+│   │   ├── notifications/    # مركز الإشعارات الدائم، التفضيلات، منع التكرار، الترقيم، والبث اللحظي لكل مستخدم
 │   │   ├── orders/           # إدارة الطلبات، معاينة السلة، التكامل الذري مع المخزون والطاولات، شاشة المطبخ KDS، والبث اللحظي
+│   │   ├── reports/          # التقارير الإدارية الـ 10 ومولّدات التصدير (Arabic RTL PDF + Excel XLSX + CSV)
 │   │   ├── reservations/     # إدارة الحجوزات، آلة الحالة، دعم الضيوف بدون حساب، منع التضارب بـ GiST والأقفال، والتقويم
+│   │   ├── staff/            # إدارة ملفات الموظفين، التوفر، جداول الورديات، قوالب الورديات، منع التداخل الذري، وطلبات التبديل
 │   │   ├── tables/           # إدارة الطاولات، خريطة المطعم Floor Plan، وحساب التوفر الزمني
 │   │   ├── users/            # إدارة الملفات الشخصية، الموظفين، حالات الحساب، والأدوار الستة
 │   │   └── waitlist/         # قائمة الانتظار، تقدير وقت الانتظار الشفاف، الأولوية المدققة، وتخصيص الطاولات الذري
@@ -59,12 +65,12 @@ Smart_Restaurant_AI/
 │   ├── seed/                 # بيانات محاكاة اصطناعية لمدة 65 يوماً (01_synthetic_60day_restaurant_seed.sql)
 │   └── README.md             # دليل ربط وترحيل Supabase السحابي أو المحلي
 ├── n8n/                      # محرك أتمتة سير العمل (n8n Community Edition — المنفذ 5678)
-│   ├── workflows/            # ملفات JSON المُصدّرة للـ Workflows (تُبنى في المرحلة 8)
+│   ├── workflows/            # 6 ملفات JSON جاهزة للاستيراد (01..06) خالية من الأسرار
 │   ├── credentials/          # تنبيه أمني (يُمنع تخزين الأسرار في Git)
 │   └── README.md             # دليل تشغيل وإعداد n8n
 ├── docker/
 │   └── postgres/init/        # سكربت تهيئة قاعدة بيانات n8n الداخلية تلقائياً (LF)
-├── docs/                     # التوصيف الجامعي (PDF)، تصميم قاعدة البيانات، FINAL_ERD، وجاهزية المرحلة 2
+├── docs/                     # التوصيف الجامعي، تصميم قاعدة البيانات، FINAL_ERD، وتوثيق المرحلة الثامنة ومقترح الترحيل الاختياري
 ├── docker-compose.yml        # تشغيل PostgreSQL 16 + n8n محلياً
 ├── .env.example              # قالب متغيرات Docker Compose في الجذر
 ├── PROJECT_STATUS.md         # حالة المشروع ونتائج الاختبارات الفعلية
@@ -170,10 +176,19 @@ npm run dev:frontend
 | **المدفوعات والاسترجاع (`/payments`)** | `POST /payments`, `GET /payments`, `GET /payments/:id`, `GET /payments/invoice/:invoiceId/balance`, `POST /payments/:id/refund` | الزبون: مدفوعات فواتيره فقط — `receptionist`, `manager`, `owner`: تسجيل المدفوعات — الاسترجاع المالي (`refund`): `manager`, `owner` فقط |
 
 ### 4.2 مسارات الواجهة الأمامية العربية (RTL)
-- `/tables` — خريطة المطعم التفاعلية وإدارة الطاولات وحساب التوفر.
-- `/reservations`، `/reservations/calendar`، `/reservations/new`، `/reservations/:reservationId`، `/reservations/:reservationId/edit` — لوحة وتقويم وإدارة وتفاصيل الحجوزات.
-- `/waitlist` — لوحة قائمة الانتظار، وقت الانتظار التقديري، ومطابقة وتخصيص الطاولات.
-- `/billing`، `/billing/new`، `/billing/invoices/:invoiceId`، `/billing/payments`، `/billing/reports` — الفواتير، الإصدار من طلب مؤهل، تسجيل المدفوعات والاسترجاع ومعاينة/تنزيل PDF العربي، سجل المدفوعات، والتقارير المالية والتشغيلية الحية.
+- **المرحلة 7:** `/tables`، `/reservations`، `/reservations/calendar`، `/reservations/new`، `/reservations/:reservationId`، `/reservations/:reservationId/edit`، `/waitlist`، `/billing`، `/billing/new`، `/billing/invoices/:invoiceId`، `/billing/payments`، `/billing/reports`.
+- **المرحلة 8:** `/notifications` (مركز الإشعارات الدائم والتفضيلات)، `/automation` (محرك أتمتة n8n وسجلات التنفيذ)، `/ai-assistant` (مساعد المطعم الذكي بـ Gemini)، `/analytics` (لوحة التحليلات والتنبؤ الإحصائي)، `/staff` و`/staff/swaps` (إدارة الموظفين وجداول وتقويم الورديات والتبديلات)، `/staff/my-schedule` (جدول ورديات الموظف)، `/reports` (التقارير الإدارية العشرة وتصدير PDF/XLSX/CSV).
+
+### 4.3 مسارات الواجهة البرمجية للمرحلة الثامنة (`/api/v1`)
+
+| الوحدة | نقاط النهاية الأساسية | الصلاحيات (RBAC) |
+|---|---|---|
+| **مركز الإشعارات (`/notifications`)** | `GET /notifications`, `GET /notifications/unread-count`, `GET /notifications/preferences`, `PATCH /notifications/preferences`, `GET /notifications/:id`, `PATCH /notifications/:id/read`, `POST /notifications/mark-all-read`, `POST /notifications/dispatch` | جميع الأدوار لإشعاراتهم وتفضيلاتهم فقط — `POST /dispatch`: `manager`, `owner` |
+| **أتمتة n8n (`/automation` & `/internal/n8n`)** | `GET /automation/status`, `GET /automation/logs`, `POST /automation/events/:logId/retry`, `POST /automation/triggers/run-check` + نقاط HMAC الداخلية `POST /internal/n8n/actions/notify`, `GET /queries/due-reservation-reminders`, `POST /actions/mark-reservation-reminded`, `GET /queries/delayed-orders`, `GET /queries/daily-summary`, `GET /queries/waitlist-next`, `POST /executions/report` | لوحة الأتمتة: `manager`, `owner` — النقاط الداخلية: توقيع **HMAC-SHA256** + حماية Replay فقط |
+| **المساعد الذكي (`/ai`)** | `GET /ai/status`, `POST /ai/chat`, `GET /ai/history`, `POST /ai/sessions/:sessionId/clear` | `manager`, `owner` فقط (أدوات قراءة فقط) |
+| **التحليلات والتنبؤ (`/analytics`)** | `GET /analytics/overview`, `GET /analytics/sales`, `GET /analytics/inventory`, `GET /analytics/menu-performance`, `GET /analytics/reservations`, `GET /analytics/billing`, `GET /analytics/forecasts/demand`, `GET /analytics/forecasts/ingredients` | `manager`, `owner` (و`inventory_officer` لتحليلات وتوقعات المخزون و`receptionist` لتحليلات الحجوزات) |
+| **جدولة الموظفين (`/staff`)** | `GET /staff/my-schedule`, `GET /staff/peers`, `GET/POST/PATCH /staff/employees`, `GET/PUT /staff/employees/:id/availability`, `GET/POST /staff/templates`, `GET/POST /staff/schedules`, `POST /staff/schedules/:id/publish`, `GET/POST/PATCH /staff/shifts`, `POST /staff/shifts/:id/cancel`, `GET/POST /staff/swaps`, `POST /staff/swaps/:id/peer-response`, `POST /staff/swaps/:id/manager-decision`, `POST /staff/swaps/:id/cancel` | الإدارة والجدولة والاعتماد: `manager`, `owner` — `my-schedule` والتوفر والتبديل: جميع الموظفين (معزول لكل موظف) |
+| **التقارير والتصدير (`/reports`)** | `GET /reports/catalog`, `GET /reports/history`, `GET /reports/:reportKind`, `GET /reports/:reportKind/export?format=pdf\|xlsx\|csv` | `manager`, `owner` للجميع — `inventory_officer` لتقارير المخزون والهدر والتنبؤ فقط |
 
 ---
 
