@@ -1,0 +1,346 @@
+import {
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { AuthenticatedUser } from '../auth/auth.types.js';
+import { OperationsRealtimePublisher } from '../common/operations-realtime.service.js';
+import type { AppConfig } from '../config/configuration.js';
+import { ReservationsService } from '../reservations/reservations.service.js';
+import { WaitlistService } from '../waitlist/waitlist.service.js';
+import {
+  BILLING_REPOSITORY,
+  type BillingPolicyConfig,
+  type BillingRepository,
+} from './billing.repository.js';
+import type {
+  CreateInvoiceDto,
+  ListInvoicesQueryDto,
+  ListPaymentsQueryDto,
+  RecordPaymentDto,
+  RefundPaymentDto,
+  VoidInvoiceDto,
+} from './billing.schemas.js';
+import {
+  PAYMENT_METHOD_LABELS_AR,
+  type BillingSettingsDto,
+  type BillingSummaryKpisDto,
+  type EligibleOrderForInvoiceDto,
+  type InvoiceBalanceDto,
+  type InvoiceDetailDto,
+  type InvoiceSummaryDto,
+  type OperationsFinancialReportDto,
+  type PaginatedResult,
+  type PaymentRecordDto,
+  type RecordPaymentResultDto,
+} from './billing.types.js';
+import { InvoicePdfGenerator } from './invoice-pdf.generator.js';
+
+@Injectable()
+export class BillingService {
+  constructor(
+    @Inject(BILLING_REPOSITORY)
+    private readonly billingRepo: BillingRepository,
+    private readonly pdfGenerator: InvoicePdfGenerator,
+    private readonly realtime: OperationsRealtimePublisher,
+    private readonly reservationsService: ReservationsService,
+    private readonly waitlistService: WaitlistService,
+    @Optional()
+    private readonly configService?: ConfigService<AppConfig, true>,
+  ) {}
+
+  getPolicyConfig(): BillingPolicyConfig {
+    const restaurant = this.configService?.get('restaurant', { infer: true });
+    const billing = this.configService?.get('billing', { infer: true });
+
+    return {
+      restaurant: {
+        nameAr: restaurant?.nameAr ?? 'مطعم الذكاء المتكامل',
+        nameEn: restaurant?.nameEn ?? 'Smart Restaurant AI',
+        addressAr:
+          restaurant?.addressAr ?? 'دمشق — الجمهورية العربية السورية',
+        phone: restaurant?.phone ?? '+963-11-0000000',
+        taxNumber: restaurant?.taxNumber ?? null,
+      },
+      timeZone: restaurant?.timezone ?? 'Asia/Damascus',
+      currencyCode: billing?.currencyCode ?? 'SYP',
+      currencyPrecision: billing?.currencyPrecision ?? 2,
+      taxRatePct: billing?.taxRatePct ?? 0,
+      pricesIncludeTax: billing?.pricesIncludeTax ?? false,
+      roundingPolicy: billing?.roundingPolicy ?? 'half_up',
+      maxDiscountPct: billing?.maxDiscountPct ?? 50,
+      enabledPaymentMethods: billing?.enabledPaymentMethods ?? [
+        'cash',
+        'card',
+        'electronic',
+        'bank_transfer',
+        'other',
+      ],
+    };
+  }
+
+  getSettings(): BillingSettingsDto {
+    const p = this.getPolicyConfig();
+    return {
+      restaurantNameAr: p.restaurant.nameAr,
+      restaurantNameEn: p.restaurant.nameEn,
+      restaurantAddressAr: p.restaurant.addressAr,
+      restaurantPhone: p.restaurant.phone,
+      restaurantTaxNumber: p.restaurant.taxNumber,
+      restaurantTimezone: p.timeZone,
+      currencyCode: p.currencyCode,
+      currencyPrecision: p.currencyPrecision,
+      taxRatePct: p.taxRatePct,
+      pricesIncludeTax: p.pricesIncludeTax,
+      roundingPolicy: p.roundingPolicy,
+      maxDiscountPct: p.maxDiscountPct,
+      enabledPaymentMethods: p.enabledPaymentMethods.map((code) => ({
+        code,
+        labelAr: PAYMENT_METHOD_LABELS_AR[code],
+      })),
+    };
+  }
+
+  async listEligibleOrders(params: {
+    search?: string;
+    includeInvoiced?: boolean;
+  }): Promise<EligibleOrderForInvoiceDto[]> {
+    return this.billingRepo.listEligibleOrders(params);
+  }
+
+  async createInvoice(
+    actor: AuthenticatedUser,
+    dto: CreateInvoiceDto,
+  ): Promise<InvoiceDetailDto> {
+    const policy = this.getPolicyConfig();
+    const created = await this.billingRepo.createInvoiceAtomic({
+      actor,
+      dto,
+      policy,
+    });
+    await this.realtime.publish({
+      domain: 'billing',
+      eventType: 'invoice_created',
+      entityId: created.id,
+      referenceCode: created.invoiceNumber,
+      status: created.paymentStatus,
+      customerId: created.customerId,
+    });
+    return created;
+  }
+
+  async listInvoices(
+    actor: AuthenticatedUser,
+    query: ListInvoicesQueryDto,
+  ): Promise<PaginatedResult<InvoiceSummaryDto>> {
+    return this.billingRepo.listInvoices({
+      actor,
+      query,
+      timeZone: this.getPolicyConfig().timeZone,
+    });
+  }
+
+  async getInvoiceDetail(
+    actor: AuthenticatedUser,
+    invoiceId: string,
+  ): Promise<InvoiceDetailDto> {
+    const detail = await this.billingRepo.getInvoiceDetail({
+      actor,
+      invoiceId,
+      policy: this.getPolicyConfig(),
+    });
+    if (!detail) {
+      throw new NotFoundException({
+        statusCode: 404,
+        errorCode: 'INVOICE_NOT_FOUND',
+        message: 'الفاتورة المطلوبة غير موجودة',
+      });
+    }
+    return detail;
+  }
+
+  async getInvoiceByOrder(
+    actor: AuthenticatedUser,
+    orderId: string,
+  ): Promise<InvoiceDetailDto> {
+    const detail = await this.billingRepo.getInvoiceByOrderId({
+      actor,
+      orderId,
+      policy: this.getPolicyConfig(),
+    });
+    if (!detail) {
+      throw new NotFoundException({
+        statusCode: 404,
+        errorCode: 'INVOICE_NOT_FOUND_FOR_ORDER',
+        message: 'لا توجد فاتورة صادرة لهذا الطلب بعد',
+      });
+    }
+    return detail;
+  }
+
+  async voidInvoice(
+    actor: AuthenticatedUser,
+    invoiceId: string,
+    dto: VoidInvoiceDto,
+  ): Promise<InvoiceDetailDto> {
+    const voided = await this.billingRepo.voidInvoiceAtomic({
+      actor,
+      invoiceId,
+      reason: dto.reason,
+      policy: this.getPolicyConfig(),
+    });
+    await this.realtime.publish({
+      domain: 'billing',
+      eventType: 'invoice_voided',
+      entityId: voided.id,
+      referenceCode: voided.invoiceNumber,
+      status: voided.paymentStatus,
+      customerId: voided.customerId,
+    });
+    return voided;
+  }
+
+  async generateInvoicePdf(
+    actor: AuthenticatedUser,
+    invoiceId: string,
+  ): Promise<{ buffer: Buffer; filename: string; invoice: InvoiceDetailDto }> {
+    const invoice = await this.getInvoiceDetail(actor, invoiceId);
+    const policy = this.getPolicyConfig();
+    const buffer = await this.pdfGenerator.generate(invoice, {
+      timeZone: policy.timeZone,
+      currencyPrecision: policy.currencyPrecision,
+    });
+    const safeNum = invoice.invoiceNumber.replace(/[^A-Za-z0-9_-]/g, '_');
+    return {
+      buffer,
+      filename: `invoice-${safeNum}.pdf`,
+      invoice,
+    };
+  }
+
+  async recordPayment(
+    actor: AuthenticatedUser,
+    dto: RecordPaymentDto,
+  ): Promise<RecordPaymentResultDto> {
+    const policy = this.getPolicyConfig();
+    const result = await this.billingRepo.recordPaymentAtomic({
+      actor,
+      dto,
+      policy,
+    });
+
+    if (!result.idempotentReplay) {
+      await this.realtime.publish({
+        domain: 'billing',
+        eventType:
+          result.invoice.paymentStatus === 'paid'
+            ? 'invoice_paid'
+            : 'payment_recorded',
+        entityId: result.invoice.id,
+        referenceCode: result.invoice.invoiceNumber,
+        status: result.invoice.paymentStatus,
+        customerId: result.invoice.customerId,
+      });
+    }
+
+    return result;
+  }
+
+  async refundPayment(
+    actor: AuthenticatedUser,
+    paymentId: string,
+    dto: RefundPaymentDto,
+  ): Promise<RecordPaymentResultDto> {
+    const policy = this.getPolicyConfig();
+    const result = await this.billingRepo.refundPaymentAtomic({
+      actor,
+      paymentId,
+      dto,
+      policy,
+    });
+
+    if (!result.idempotentReplay) {
+      await this.realtime.publish({
+        domain: 'billing',
+        eventType: 'payment_refunded',
+        entityId: result.invoice.id,
+        referenceCode: result.invoice.invoiceNumber,
+        status: result.invoice.paymentStatus,
+        customerId: result.invoice.customerId,
+      });
+    }
+
+    return result;
+  }
+
+  async listPayments(
+    actor: AuthenticatedUser,
+    query: ListPaymentsQueryDto,
+  ): Promise<PaginatedResult<PaymentRecordDto>> {
+    return this.billingRepo.listPayments({
+      actor,
+      query,
+      timeZone: this.getPolicyConfig().timeZone,
+    });
+  }
+
+  async getPaymentDetail(
+    actor: AuthenticatedUser,
+    paymentId: string,
+  ): Promise<PaymentRecordDto> {
+    const detail = await this.billingRepo.getPaymentDetail({
+      actor,
+      paymentId,
+    });
+    if (!detail) {
+      throw new NotFoundException({
+        statusCode: 404,
+        errorCode: 'PAYMENT_NOT_FOUND',
+        message: 'سجل الدفع المطلوب غير موجود',
+      });
+    }
+    return detail;
+  }
+
+  async getInvoiceBalance(
+    actor: AuthenticatedUser,
+    invoiceId: string,
+  ): Promise<InvoiceBalanceDto> {
+    const balance = await this.billingRepo.getInvoiceBalance({
+      actor,
+      invoiceId,
+    });
+    if (!balance) {
+      throw new NotFoundException({
+        statusCode: 404,
+        errorCode: 'INVOICE_NOT_FOUND',
+        message: 'الفاتورة المطلوبة غير موجودة',
+      });
+    }
+    return balance;
+  }
+
+  async getBillingSummary(): Promise<BillingSummaryKpisDto> {
+    return this.billingRepo.getBillingSummaryKpis({
+      currencyCode: this.getPolicyConfig().currencyCode,
+    });
+  }
+
+  async getOperationsFinancialReport(): Promise<OperationsFinancialReportDto> {
+    const policy = this.getPolicyConfig();
+    const [reservations, waitlist, billing] = await Promise.all([
+      this.reservationsService.getSummaryKpis(),
+      this.waitlistService.getSummary(),
+      this.getBillingSummary(),
+    ]);
+    return {
+      generatedAt: new Date().toISOString(),
+      restaurantTimezone: policy.timeZone,
+      reservations,
+      waitlist,
+      billing,
+    };
+  }
+}

@@ -119,6 +119,12 @@ export default function RoleWorkspacePage({
                   <AppLink to="/orders" className="btn btn-outline">
                     طلباتي ومتابعة التحضير
                   </AppLink>
+                  <AppLink to="/reservations" className="btn btn-outline">
+                    حجوزات الطاولات
+                  </AppLink>
+                  <AppLink to="/billing" className="btn btn-outline">
+                    فواتيري ومدفوعاتي
+                  </AppLink>
                   <AppLink to="/menu" className="btn btn-outline">
                     تصفح قائمة الطعام المتاحة
                   </AppLink>
@@ -131,6 +137,18 @@ export default function RoleWorkspacePage({
                   </AppLink>
                   <AppLink to="/orders" className="btn btn-outline">
                     إدارة ومتابعة الطلبات
+                  </AppLink>
+                  <AppLink to="/tables" className="btn btn-outline">
+                    خريطة الطاولات والصالة
+                  </AppLink>
+                  <AppLink to="/reservations" className="btn btn-outline">
+                    إدارة الحجوزات والتقويم
+                  </AppLink>
+                  <AppLink to="/waitlist" className="btn btn-outline">
+                    قائمة الانتظار (Waitlist)
+                  </AppLink>
+                  <AppLink to="/billing" className="btn btn-outline">
+                    الفواتير والمدفوعات
                   </AppLink>
                   <AppLink to="/menu/items" className="btn btn-outline">
                     فتح سجل الأصناف المتاحة
@@ -168,6 +186,12 @@ export default function RoleWorkspacePage({
                   </AppLink>
                   <AppLink to="/kds" className="btn btn-outline">
                     شاشة المطبخ الحية (KDS)
+                  </AppLink>
+                  <AppLink to="/tables" className="btn btn-outline">
+                    الطاولات والحجوزات والانتظار
+                  </AppLink>
+                  <AppLink to="/billing" className="btn btn-outline">
+                    الفواتير والمدفوعات والتقارير
                   </AppLink>
                   <AppLink to="/inventory" className="btn btn-outline">
                     لوحة إدارة المخزون والمستودع

@@ -4,7 +4,7 @@
 
 مستودع موحّد (**Monorepo**) لنظام إدارة مطاعم ذكي يجمع بين واجهة تفاعلية حديثة (**React + TypeScript + Vite**)، وخادم معياري (**NestJS + TypeScript**)، وقاعدة بيانات علائقية وبث لحظي (**PostgreSQL عبر Supabase**)، ومحرك أتمتة تدفقات العمل (**n8n Community Edition**)، وطبقة ذكاء اصطناعي هجينة (**Google Gemini API** + التحليل الإحصائي الحتمي).
 
-> **الحالة الحالية:** اكتمال المراحل 1 و2 و3 و4 و5 و6 بنجاح — البنية التحتية، ونشر قاعدة البيانات السحابية على Supabase (**27 جدولاً** مع **27/27 RLS** و**61 سياسة**)، ووحدة **المصادقة وإدارة المستخدمين والأدوار الستة**، ووحدة **إدارة قائمة الطعام والمكونات والوصفات المعيارية (Menu & BOM)**، ووحدة **إدارة المخزون والمستودع وحركات المواد وتقييم المورّدين وتكامل الوصفات (Phase 5)**، ووحدة **إدارة الطلبات، سلة التسوق POS، التكامل الذري مع المخزون، وشاشة المطبخ الحية KDS مع البث اللحظي Realtime (Phase 6)** مع اجتياز كامل الاختبارات (`61/61` وحدات و`26/26` E2E). راجع [PROJECT_STATUS.md](./PROJECT_STATUS.md) و[TASKS.md](./TASKS.md).
+> **الحالة الحالية:** اكتمال المراحل 1 و2 و3 و4 و5 و6 و7 بنجاح — البنية التحتية، ونشر قاعدة البيانات السحابية على Supabase (**27 جدولاً** مع **27/27 RLS** و**61 سياسة**)، ووحدة **المصادقة وإدارة المستخدمين والأدوار الستة**، ووحدة **إدارة قائمة الطعام والمكونات والوصفات المعيارية (Menu & BOM)**، ووحدة **إدارة المخزون والمستودع وحركات المواد وتقييم المورّدين وتكامل الوصفات (Phase 5)**، ووحدة **إدارة الطلبات، سلة التسوق POS، التكامل الذري مع المخزون، وشاشة المطبخ الحية KDS مع البث اللحظي Realtime (Phase 6)**، ووحدة **الطاولات وخريطة المطعم، الحجوزات، قائمة الانتظار، الفواتير، المدفوعات الذرية، وفواتير PDF العربية (Phase 7)** مع اجتياز كامل الاختبارات (`91/91` وحدات و`31/31` E2E وتزامن حي وعزل RLS). راجع [PROJECT_STATUS.md](./PROJECT_STATUS.md) و[TASKS.md](./TASKS.md).
 
 ---
 
@@ -28,34 +28,38 @@ Smart_Restaurant_AI/
 ├── frontend/                 # الواجهة الأمامية (React 19 + TypeScript + Vite 8 — المنفذ 5173)
 │   ├── public/health.json    # نقطة فحص صحة الواجهة الساكنة
 │   ├── src/
-│   │   ├── components/       # شريط التنقل الذكي وحارس المسارات المحمية (ProtectedRoute)
+│   │   ├── components/       # شريط التنقل الذكي، أشرطة التنقل الفرعية، وحارس المسارات المحمية (ProtectedRoute)
 │   │   ├── config/           # قراءة متغيرات البيئة العامة (VITE_*) مع حارس منع تسريب الأسرار
 │   │   ├── context/          # إدارة الجلسة والمصادقة والتجديد الاستباقي للتوكن (AuthProvider)
-│   │   ├── hooks/            # خطاف البث اللحظي المحصّن (useOrdersRealtime) مع إعادة الاتصال ومنع التكرار
+│   │   ├── hooks/            # خطافات البث اللحظي المحصّنة (useOrdersRealtime, useDomainRealtime) مع إعادة الاتصال
 │   │   ├── lib/              # عميل Supabase للمتصفح والتقاط رموز استعادة كلمة المرور
-│   │   ├── pages/            # واجهات المصادقة، القائمة والوصفات، إدارة المخزون، الطلبات POS، وشاشة المطبخ KDS (RTL)
+│   │   ├── pages/            # واجهات المصادقة، القائمة، المخزون، الطلبات وKDS، الطاولات وFloor Plan، الحجوزات، قائمة الانتظار، الفوترة والمدفوعات والتقارير (RTL)
 │   │   ├── router/           # موجه مسارات SPA خفيف ومكتوب بـ TypeScript
-│   │   └── services/         # عميل HTTP مع Single-Flight Refresh وخدمات المصادقة والقائمة والمخزون والطلبات وKDS
+│   │   └── services/         # عميل HTTP (JSON + Blob) مع Single-Flight Refresh وخدمات جميع الوحدات
 │   └── .env.example          # قالب متغيرات الواجهة
 ├── backend/                  # الخادم الخلفي (NestJS 12 + TypeScript — المنفذ 3000، البادئة /api/v1)
 │   ├── src/
 │   │   ├── auth/             # تكامل Supabase Auth، حارسا JWT وRBAC، القفل المؤقت، واستعادة كلمة المرور
-│   │   ├── common/           # أنبوب التحقق الصارم JoiValidationPipe لمنع التعيين الجماعي وتصعيد الصلاحيات
-│   │   ├── config/           # إعدادات النظام والتحقق من البيئة عبر Joi
+│   │   ├── billing/          # الفواتير بـ Snapshot ثابت، الأرقام المتسلسلة، الحاسبة المالية الدقيقة، المدفوعات الذرية، الاسترجاعات، الإلغاء، ومولّد PDF العربي (RTL)
+│   │   ├── common/           # أنبوب التحقق الصارم JoiValidationPipe، مساعد توقيت المطعم (timezone.helper)، وناشر البث اللحظي (OperationsRealtimeModule)
+│   │   ├── config/           # إعدادات النظام (المطعم، التوقيت، الحجوزات، الفوترة والعملة والضريبة) والتحقق عبر Joi
 │   │   ├── database/         # بنية الاتصال المزدوجة (pg Pool المتوافق مع Transaction Pooler + Supabase)
 │   │   ├── health/           # نقاط فحص الحياة والجاهزية العامة (/health و /health/ready)
 │   │   ├── inventory/        # إدارة المخزون الذرية، تحويل الوحدات، الجرد، الدفتر، التنبيهات، المورّدون، وتقييم المخزون
 │   │   ├── menu/             # إدارة الفئات، الأصناف، المكونات، الوصفات وحساب التكلفة/الهامش الحتمي، وصور Storage
-│   │   ├── orders/           # إدارة الطلبات، معاينة السلة، التكامل الذري مع المخزون، شاشة المطبخ KDS، والبث اللحظي
-│   │   └── users/            # إدارة الملفات الشخصية، الموظفين، حالات الحساب، والأدوار الستة
-│   ├── test/                 # اختبارات التكامل الشاملة واختبارات عزل RLS الحية (Vitest + Supertest)
+│   │   ├── orders/           # إدارة الطلبات، معاينة السلة، التكامل الذري مع المخزون والطاولات، شاشة المطبخ KDS، والبث اللحظي
+│   │   ├── reservations/     # إدارة الحجوزات، آلة الحالة، دعم الضيوف بدون حساب، منع التضارب بـ GiST والأقفال، والتقويم
+│   │   ├── tables/           # إدارة الطاولات، خريطة المطعم Floor Plan، وحساب التوفر الزمني
+│   │   ├── users/            # إدارة الملفات الشخصية، الموظفين، حالات الحساب، والأدوار الستة
+│   │   └── waitlist/         # قائمة الانتظار، تقدير وقت الانتظار الشفاف، الأولوية المدققة، وتخصيص الطاولات الذري
+│   ├── test/                 # اختبارات التكامل الشاملة والتزامن الحي واختبارات عزل RLS الحية (Vitest + Supertest)
 │   └── .env.example          # قالب متغيرات الخادم
 ├── supabase/                 # إعدادات وترحيلات قاعدة البيانات (PostgreSQL 16 / Supabase — 27 جدولاً)
 │   ├── migrations/           # 5 ملفات ترحيل SQL مرتبة (الأنواع، الجداول الـ 27، الفهارس، الدوال الذرية، RLS)
 │   ├── seed/                 # بيانات محاكاة اصطناعية لمدة 65 يوماً (01_synthetic_60day_restaurant_seed.sql)
 │   └── README.md             # دليل ربط وترحيل Supabase السحابي أو المحلي
 ├── n8n/                      # محرك أتمتة سير العمل (n8n Community Edition — المنفذ 5678)
-│   ├── workflows/            # ملفات JSON المُصدّرة للـ Workflows (تُبنى لاحقاً)
+│   ├── workflows/            # ملفات JSON المُصدّرة للـ Workflows (تُبنى في المرحلة 8)
 │   ├── credentials/          # تنبيه أمني (يُمنع تخزين الأسرار في Git)
 │   └── README.md             # دليل تشغيل وإعداد n8n
 ├── docker/
@@ -89,6 +93,11 @@ DATABASE_URL=postgresql://restaurant:change_me@localhost:5432/restaurant
 ```
 
 *(أو ضع رابط اتصال مشروع **Supabase** السحابي ومفاتيحه كما هو مشروح في [supabase/README.md](./supabase/README.md)).*
+
+كما يمكن تخصيص إعدادات المرحلة السابعة في `backend/.env` دون تعديل الكود:
+- هوية وتوقيت المطعم: `RESTAURANT_NAME_AR`, `RESTAURANT_NAME_EN`, `RESTAURANT_ADDRESS_AR`, `RESTAURANT_PHONE`, `RESTAURANT_TAX_NUMBER`, `RESTAURANT_TIMEZONE` (افتراضياً `Asia/Damascus`).
+- سياسات الحجوزات والانتظار: `RESERVATION_DEFAULT_DURATION_MINUTES`, `RESERVATION_DEFAULT_GRACE_MINUTES`, `WAITLIST_DEFAULT_TURN_MINUTES`, `WAITLIST_DEFAULT_EXPIRY_MINUTES`.
+- سياسات الفوترة والضرائب والعملة: `BILLING_CURRENCY_CODE`, `BILLING_CURRENCY_PRECISION`, `BILLING_TAX_RATE_PCT`, `BILLING_PRICES_INCLUDE_TAX`, `BILLING_ROUNDING_POLICY`, `BILLING_MAX_DISCOUNT_PCT`, `BILLING_ENABLED_PAYMENT_METHODS`.
 
 ---
 
@@ -145,15 +154,34 @@ npm run dev:frontend
 ```
 
 افتح المتصفح على: http://localhost:5173
-ستظهر **لوحة فحص صحة الخدمات** باللغة العربية (RTL) وتعرض حالة الواجهة الأمامية، وحالة اتصال الخادم، وحالة كلٍّ من قاعدة البيانات ومحرك n8n لحظياً.
 
 ---
 
-## 4. جدول المنافذ ونقاط فحص الصحة (Health-Check Endpoints)
+## 4. واجهات ومسارات المرحلة السابعة (Phase 7 — API & UI Reference)
+
+### 4.1 مسارات الواجهة البرمجية (`/api/v1`)
+
+| الوحدة | نقاط النهاية الأساسية | الصلاحيات (RBAC) |
+|---|---|---|
+| **الطاولات وخريطة المطعم (`/tables`)** | `GET /tables`, `GET /tables/availability`, `GET /tables/:id`, `POST /tables`, `PATCH /tables/:id`, `PATCH /tables/:id/status`, `POST /tables/:id/deactivate`, `PATCH /tables/floor-plan` | القراءة والتوفر: `customer`, `receptionist`, `manager`, `owner` — تغيير الحالة: `receptionist`, `manager`, `owner` — الإنشاء والتعديل والتعطيل وخريطة المطعم: `manager`, `owner` |
+| **الحجوزات (`/reservations`)** | `GET /reservations`, `GET /reservations/calendar`, `GET /reservations/availability`, `GET /reservations/summary`, `POST /reservations`, `GET /reservations/:id`, `PATCH /reservations/:id`, `POST /:id/confirm`, `POST /:id/assign-table`, `POST /:id/seat`, `POST /:id/complete`, `POST /:id/cancel`, `POST /:id/no-show` | الزبون: حجوزاته الخاصة فقط (إنشاء/عرض/تعديل/إلغاء) — `receptionist`, `manager`, `owner`: الإدارة الكاملة — `kitchen_staff` و`inventory_officer`: ممنوع (`403`) |
+| **قائمة الانتظار (`/waitlist`)** | `GET /waitlist`, `GET /waitlist/summary`, `GET /waitlist/candidates/:tableId`, `POST /waitlist`, `GET /waitlist/:id`, `PATCH /waitlist/:id`, `POST /:id/notify`, `POST /:id/assign-table`, `POST /:id/seat`, `POST /:id/cancel`, `POST /:id/no-show` | الزبون: سجلاته الخاصة فقط — `receptionist`, `manager`, `owner`: الإدارة والتخصيص — تعديل الأولوية (`priorityLevel`): `manager`, `owner` فقط مع سبب تدقيق |
+| **الفواتير والتقارير (`/billing`)** | `GET /billing/settings`, `GET /billing/summary`, `GET /billing/reports`, `GET /billing/eligible-orders`, `POST /billing/invoices`, `GET /billing/invoices`, `GET /billing/invoices/by-order/:orderId`, `GET /billing/invoices/:id`, `GET /billing/invoices/:id/pdf`, `POST /billing/invoices/:id/void` | الزبون: فواتيره الخاصة وPDF الخاص بها فقط — `receptionist`, `manager`, `owner`: الإصدار والعرض والتقارير — إلغاء الفاتورة (`void`): `manager`, `owner` فقط |
+| **المدفوعات والاسترجاع (`/payments`)** | `POST /payments`, `GET /payments`, `GET /payments/:id`, `GET /payments/invoice/:invoiceId/balance`, `POST /payments/:id/refund` | الزبون: مدفوعات فواتيره فقط — `receptionist`, `manager`, `owner`: تسجيل المدفوعات — الاسترجاع المالي (`refund`): `manager`, `owner` فقط |
+
+### 4.2 مسارات الواجهة الأمامية العربية (RTL)
+- `/tables` — خريطة المطعم التفاعلية وإدارة الطاولات وحساب التوفر.
+- `/reservations`، `/reservations/calendar`، `/reservations/new`، `/reservations/:reservationId`، `/reservations/:reservationId/edit` — لوحة وتقويم وإدارة وتفاصيل الحجوزات.
+- `/waitlist` — لوحة قائمة الانتظار، وقت الانتظار التقديري، ومطابقة وتخصيص الطاولات.
+- `/billing`، `/billing/new`، `/billing/invoices/:invoiceId`، `/billing/payments`، `/billing/reports` — الفواتير، الإصدار من طلب مؤهل، تسجيل المدفوعات والاسترجاع ومعاينة/تنزيل PDF العربي، سجل المدفوعات، والتقارير المالية والتشغيلية الحية.
+
+---
+
+## 5. جدول المنافذ ونقاط فحص الصحة (Health-Check Endpoints)
 
 | الخدمة | الرابط | الوظيفة المتوقعة |
 |---|---|---|
-| **الواجهة الأمامية (UI)** | http://localhost:5173 | واجهة React لفحص حالة المنظومة |
+| **الواجهة الأمامية (UI)** | http://localhost:5173 | واجهة React العربية (RTL) للنظام بالكامل |
 | **صحة الواجهة (Static Health)** | http://localhost:5173/health.json | يعيد `{"status":"ok","service":"frontend"}` |
 | **حياة الخادم (Liveness)** | http://localhost:3000/api/v1/health | يعيد `200 OK` مع وقت التشغيل والإصدار |
 | **جاهزية الخادم (Readiness)** | http://localhost:3000/api/v1/health/ready | يفحص اتصال PostgreSQL و`n8n /healthz` (`up` / `down` / `not_configured`) |
@@ -162,7 +190,7 @@ npm run dev:frontend
 
 ---
 
-## 5. أوامر البناء والفحص والاختبار
+## 6. أوامر البناء والفحص والاختبار
 
 من جذر المشروع:
 
@@ -176,7 +204,7 @@ npm run lint
 # اختبارات الوحدات للخادم (Vitest)
 npm test
 
-# اختبارات التكامل الشاملة للخادم (E2E - Vitest & Supertest)
+# اختبارات التكامل والتزامن وعزل RLS الشاملة للخادم (E2E - Vitest & Supertest)
 npm run test:e2e
 
 # إيقاف حاويات Docker (مع الحفاظ على البيانات المخزنة في Volumes)
@@ -185,15 +213,15 @@ npm run docker:down
 
 ---
 
-## 6. ضوابط الأمان والمعمارية
+## 7. ضوابط الأمان والمعمارية
 
 1. **حظر رفع الأسرار:** جميع ملفات `.env` و`.env.*` مستثناة عبر `.gitignore`؛ يُسمح فقط بقوالب `.env.example` الخالية من أي مفاتيح حقيقية.
 2. **عزل الصلاحيات:** مفتاح `SUPABASE_SECRET_KEY` (أو `SUPABASE_SERVICE_ROLE_KEY` سابقاً) و`DATABASE_URL` و`GEMINI_API_KEY` و`N8N_WEBHOOK_SECRET` تُحفظ في البيئة الخلفية (`backend/.env`) فقط، بينما لا تتلقى الواجهة الأمامية (`frontend/.env`) سوى `VITE_SUPABASE_URL` و`VITE_SUPABASE_PUBLISHABLE_KEY`.
-3. **مركزية قواعد العمل:** الخادم (`backend/`) هو المالك الوحيد للعمليات الذرية على البيانات، بينما يعمل `n8n` كمنسّق أتمتة خارجي يتخاطب مع الخادم عبر واجهات مؤمّنة.
+3. **مركزية قواعد العمل وسلامة السجلات المالية:** الخادم الخلفي (`backend/`) وقاعدة PostgreSQL هما مصدر الحقيقة الوحيد؛ الحسابات المالية تنفذ بدقة خادمية، و`invoices` و`payments` محمية بـ `REVOKE DELETE` في PostgreSQL لمنع أي حذف صامت للسجلات المالية التاريخية.
 
 ---
 
-## 7. استكشاف الأخطاء الشائعة (Troubleshooting)
+## 8. استكشاف الأخطاء الشائعة (Troubleshooting)
 
 - **رسالة `open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified`:** تعني أن تطبيق **Docker Desktop** غير مُشغّل حالياً على النظام. شغّل Docker Desktop وانتظر حتى تتحول حالته إلى *Engine running* ثم أعد تشغيل `npm run docker:up`.
 - **حالة قاعدة البيانات `not_configured` في `/api/v1/health/ready`:** تعني أن المتغير `DATABASE_URL` فارغ في `backend/.env`. هذا سلوك مقصود في المرحلة التأسيسية حتى لا ينهار الخادم قبل ربط قاعدة البيانات.

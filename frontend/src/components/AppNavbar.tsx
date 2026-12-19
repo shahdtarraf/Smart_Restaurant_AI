@@ -31,6 +31,26 @@ const PROTECTED_NAV_ITEMS: NavItem[] = [
     roles: ['customer', 'receptionist', 'manager', 'owner'],
   },
   {
+    to: '/tables',
+    label: 'الطاولات والخريطة',
+    roles: ['receptionist', 'manager', 'owner'],
+  },
+  {
+    to: '/reservations',
+    label: 'الحجوزات',
+    roles: ['customer', 'receptionist', 'manager', 'owner'],
+  },
+  {
+    to: '/waitlist',
+    label: 'قائمة الانتظار',
+    roles: ['receptionist', 'manager', 'owner'],
+  },
+  {
+    to: '/billing',
+    label: 'الفواتير والدفع',
+    roles: ['customer', 'receptionist', 'manager', 'owner'],
+  },
+  {
     to: '/kds',
     label: 'شاشة المطبخ (KDS)',
     roles: ['kitchen_staff', 'manager', 'owner'],
@@ -124,7 +144,10 @@ export default function AppNavbar() {
                       pathname.startsWith('/inventory')) ||
                     (item.to === '/orders' &&
                       pathname.startsWith('/orders') &&
-                      pathname !== '/orders/new')
+                      pathname !== '/orders/new') ||
+                    (item.to === '/reservations' &&
+                      pathname.startsWith('/reservations')) ||
+                    (item.to === '/billing' && pathname.startsWith('/billing'))
                       ? 'active'
                       : ''
                   }`}

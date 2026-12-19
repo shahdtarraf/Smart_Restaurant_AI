@@ -15,6 +15,7 @@ import {
   startOrderPreparationApi,
   updatePendingOrderApi,
 } from '../../services/ordersService'
+import { fetchInvoiceByOrderApi } from '../../services/phase7Service'
 import { INVENTORY_TX_LABELS_AR } from '../../types/inventory'
 import {
   type DiningTable,
@@ -84,6 +85,16 @@ export default function OrderDetailPage({ orderId }: { orderId: string }) {
   // إلغاء الطلب قبل التحضير
   const [showCancelForm, setShowCancelForm] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
+  const [linkedInvoice, setLinkedInvoice] = useState<{
+    orderId: string
+    invoiceId: string
+  } | null>(null)
+  const eligibleInvoiceOrderId =
+    !isKitchen && order && order.orderStatus !== 'cancelled' ? order.id : null
+  const linkedInvoiceId =
+    eligibleInvoiceOrderId && linkedInvoice?.orderId === eligibleInvoiceOrderId
+      ? linkedInvoice.invoiceId
+      : null
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((t) => t + 1)
@@ -124,6 +135,28 @@ export default function OrderDetailPage({ orderId }: { orderId: string }) {
       cancelled = true
     }
   }, [orderId, refreshTick])
+
+  useEffect(() => {
+    if (!eligibleInvoiceOrderId) {
+      return
+    }
+    let cancelled = false
+    void fetchInvoiceByOrderApi(eligibleInvoiceOrderId)
+      .then((inv) => {
+        if (!cancelled) {
+          setLinkedInvoice({
+            orderId: eligibleInvoiceOrderId,
+            invoiceId: inv.id,
+          })
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLinkedInvoice(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [eligibleInvoiceOrderId, refreshTick])
 
   useEffect(() => {
     if (!showEditForm || order?.orderType !== 'dine_in' || tables.length > 0) {
@@ -429,6 +462,24 @@ export default function OrderDetailPage({ orderId }: { orderId: string }) {
                       إكمال وإغلاق الطلب
                     </button>
                   )}
+
+                {!isKitchen && order.orderStatus !== 'cancelled' && (
+                  linkedInvoiceId ? (
+                    <AppLink
+                      to={`/billing/${linkedInvoiceId}`}
+                      className="btn btn-primary btn-sm"
+                    >
+                      عرض الفاتورة والدفع / PDF
+                    </AppLink>
+                  ) : !isCustomer ? (
+                    <AppLink
+                      to={`/billing/new?orderId=${order.id}`}
+                      className="btn btn-outline btn-sm"
+                    >
+                      إصدار فاتورة لهذا الطلب
+                    </AppLink>
+                  ) : null
+                )}
 
                 {!isKitchen && order.orderStatus === 'pending' && (
                   <button

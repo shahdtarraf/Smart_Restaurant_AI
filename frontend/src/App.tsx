@@ -16,6 +16,7 @@ import './styles/auth.css'
 import './styles/menu.css'
 import './styles/inventory.css'
 import './styles/orders.css'
+import './styles/phase7.css'
 import { ROLE_HOME_PATH } from './types/auth'
 
 const PublicMenuPage = lazy(() => import('./pages/menu/PublicMenuPage'))
@@ -69,6 +70,39 @@ const OrderDetailPage = lazy(() => import('./pages/orders/OrderDetailPage'))
 const OrderHistoryPage = lazy(() => import('./pages/orders/OrderHistoryPage'))
 const KitchenDisplayPage = lazy(
   () => import('./pages/orders/KitchenDisplayPage'),
+)
+const TablesFloorPlanPage = lazy(
+  () => import('./pages/tables/TablesFloorPlanPage'),
+)
+const ReservationsDashboardPage = lazy(
+  () => import('./pages/reservations/ReservationsDashboardPage'),
+)
+const ReservationsCalendarPage = lazy(
+  () => import('./pages/reservations/ReservationsCalendarPage'),
+)
+const ReservationFormPage = lazy(
+  () => import('./pages/reservations/ReservationFormPage'),
+)
+const ReservationDetailPage = lazy(
+  () => import('./pages/reservations/ReservationDetailPage'),
+)
+const WaitlistDashboardPage = lazy(
+  () => import('./pages/waitlist/WaitlistDashboardPage'),
+)
+const InvoicesListPage = lazy(
+  () => import('./pages/billing/InvoicesListPage'),
+)
+const CreateInvoicePage = lazy(
+  () => import('./pages/billing/CreateInvoicePage'),
+)
+const InvoiceDetailPage = lazy(
+  () => import('./pages/billing/InvoiceDetailPage'),
+)
+const PaymentsHistoryPage = lazy(
+  () => import('./pages/billing/PaymentsHistoryPage'),
+)
+const OperationsFinancialReportsPage = lazy(
+  () => import('./pages/billing/OperationsFinancialReportsPage'),
 )
 
 function HomeRedirect() {
@@ -156,6 +190,51 @@ function AppRoutes() {
         ]}
       >
         <OrderDetailPage key={targetOrderId} orderId={targetOrderId} />
+      </ProtectedRoute>
+    )
+  }
+
+  const reservationEditMatch =
+    /^\/reservations\/([0-9a-fA-F-]{36})\/edit$/.exec(pathname)
+  if (reservationEditMatch) {
+    const targetReservationId = reservationEditMatch[1]
+    return (
+      <ProtectedRoute
+        allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+      >
+        <ReservationFormPage
+          key={targetReservationId}
+          reservationId={targetReservationId}
+        />
+      </ProtectedRoute>
+    )
+  }
+
+  const reservationDetailMatch = /^\/reservations\/([0-9a-fA-F-]{36})$/.exec(
+    pathname,
+  )
+  if (reservationDetailMatch) {
+    const targetReservationId = reservationDetailMatch[1]
+    return (
+      <ProtectedRoute
+        allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+      >
+        <ReservationDetailPage
+          key={targetReservationId}
+          reservationId={targetReservationId}
+        />
+      </ProtectedRoute>
+    )
+  }
+
+  const invoiceDetailMatch = /^\/billing\/([0-9a-fA-F-]{36})$/.exec(pathname)
+  if (invoiceDetailMatch) {
+    const targetInvoiceId = invoiceDetailMatch[1]
+    return (
+      <ProtectedRoute
+        allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+      >
+        <InvoiceDetailPage key={targetInvoiceId} invoiceId={targetInvoiceId} />
       </ProtectedRoute>
     )
   }
@@ -307,6 +386,74 @@ function AppRoutes() {
       return (
         <ProtectedRoute allowedRoles={['kitchen_staff', 'manager', 'owner']}>
           <KitchenDisplayPage />
+        </ProtectedRoute>
+      )
+    case '/tables':
+      return (
+        <ProtectedRoute
+          allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+        >
+          <TablesFloorPlanPage />
+        </ProtectedRoute>
+      )
+    case '/reservations':
+      return (
+        <ProtectedRoute
+          allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+        >
+          <ReservationsDashboardPage />
+        </ProtectedRoute>
+      )
+    case '/reservations/calendar':
+      return (
+        <ProtectedRoute
+          allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+        >
+          <ReservationsCalendarPage />
+        </ProtectedRoute>
+      )
+    case '/reservations/new':
+      return (
+        <ProtectedRoute
+          allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+        >
+          <ReservationFormPage />
+        </ProtectedRoute>
+      )
+    case '/waitlist':
+      return (
+        <ProtectedRoute
+          allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+        >
+          <WaitlistDashboardPage />
+        </ProtectedRoute>
+      )
+    case '/billing':
+      return (
+        <ProtectedRoute
+          allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+        >
+          <InvoicesListPage />
+        </ProtectedRoute>
+      )
+    case '/billing/new':
+      return (
+        <ProtectedRoute allowedRoles={['receptionist', 'manager', 'owner']}>
+          <CreateInvoicePage />
+        </ProtectedRoute>
+      )
+    case '/billing/payments':
+      return (
+        <ProtectedRoute
+          allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+        >
+          <PaymentsHistoryPage />
+        </ProtectedRoute>
+      )
+    case '/billing/reports':
+      return (
+        <ProtectedRoute allowedRoles={['receptionist', 'manager', 'owner']}>
+          <OperationsFinancialReportsPage />
         </ProtectedRoute>
       )
     case '/login':
