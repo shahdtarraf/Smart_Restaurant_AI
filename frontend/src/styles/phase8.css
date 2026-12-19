@@ -1,0 +1,393 @@
+/* تنسيقات المرحلة 8 — مركز الإشعارات، أتمتة n8n، المساعد الذكي Gemini، التحليلات والتنبؤ، جدولة الموظفين، والتقارير المتقدمة (Responsive RTL) */
+
+.phase8-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.phase8-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.85rem;
+}
+
+.phase8-header h1 {
+  margin: 0;
+  font-size: 1.45rem;
+}
+
+.phase8-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 0.65rem;
+}
+
+.phase8-tab {
+  padding: 0.5rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  color: var(--text-main);
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s ease;
+}
+
+.phase8-tab:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.phase8-tab.active {
+  background: var(--brand);
+  color: #ffffff;
+  border-color: var(--brand);
+}
+
+/* ==================== Notification Bell Badge ==================== */
+.nav-bell-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.nav-bell-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.32rem;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* ==================== Notification Center ==================== */
+.notif-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(290px, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.notif-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.notif-card.unread {
+  border-right: 4px solid var(--brand);
+  background: #f0fdfa;
+}
+
+.notif-card.priority-urgent.unread {
+  border-right-color: #dc2626;
+  background: #fef2f2;
+}
+
+.notif-card.selected {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.16);
+}
+
+.notif-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.notif-card-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.notif-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 0.5rem;
+}
+
+.priority-badge {
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.priority-low {
+  background: #e2e8f0;
+  color: #334155;
+}
+.priority-normal {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+.priority-high {
+  background: #fef3c7;
+  color: #92400e;
+}
+.priority-urgent {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+/* ==================== AI Assistant Chat ==================== */
+.ai-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.ai-chat-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 580px;
+  max-height: 76vh;
+}
+
+.ai-messages-scroll {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 0.85rem 0.25rem;
+}
+
+.ai-bubble {
+  max-width: 88%;
+  border-radius: 14px;
+  padding: 0.85rem 1rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ai-bubble-user {
+  align-self: flex-start;
+  background: #0f766e;
+  color: #ffffff;
+  border-bottom-right-radius: 4px;
+}
+
+.ai-bubble-assistant {
+  align-self: flex-end;
+  background: #f8fafc;
+  color: var(--text-main);
+  border: 1px solid var(--border-subtle);
+  border-bottom-left-radius: 4px;
+}
+
+.ai-tools-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+
+.ai-tool-pill {
+  font-size: 0.72rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: #ccfbf1;
+  color: #115e59;
+  font-weight: 600;
+}
+
+.ai-suggested-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.ai-suggested-btn {
+  text-align: right;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: #f8fafc;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ai-suggested-btn:hover {
+  border-color: var(--brand);
+  background: #f0fdfa;
+}
+
+.ai-composer {
+  display: flex;
+  gap: 0.55rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ai-composer textarea {
+  flex: 1;
+  resize: vertical;
+  min-height: 48px;
+  max-height: 130px;
+}
+
+/* ==================== Analytics SVG Charts ==================== */
+.chart-box {
+  width: 100%;
+  overflow-x: auto;
+  padding: 0.5rem 0;
+}
+
+.chart-svg {
+  width: 100%;
+  min-width: 480px;
+  height: 230px;
+  display: block;
+}
+
+.accounting-banner {
+  padding: 0.8rem 1rem;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #78350f;
+  font-size: 0.87rem;
+  line-height: 1.6;
+}
+
+.sufficiency-banner {
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+
+.sufficiency-sufficient {
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+}
+
+.sufficiency-limited {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
+.sufficiency-insufficient {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+}
+
+/* ==================== Staff Calendar Grid ==================== */
+.shift-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0.75rem;
+}
+
+.shift-day-column {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: #f8fafc;
+  padding: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.shift-day-header {
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: #115e59;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 0.4rem;
+}
+
+.shift-pill-card {
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-right: 3px solid var(--brand);
+  border-radius: 8px;
+  padding: 0.55rem 0.65rem;
+  font-size: 0.82rem;
+}
+
+.shift-pill-card.cancelled {
+  border-right-color: #94a3b8;
+  opacity: 0.65;
+}
+
+/* ==================== Reports Catalog ==================== */
+.reports-catalog-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 0.75rem;
+}
+
+.report-kind-card {
+  text-align: right;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s ease;
+}
+
+.report-kind-card:hover {
+  border-color: var(--brand);
+  transform: translateY(-1px);
+}
+
+.report-kind-card.active {
+  border-color: var(--brand);
+  background: #f0fdfa;
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.16);
+}
+
+.workflow-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 0.85rem;
+}
+
+@media (max-width: 960px) {
+  .notif-layout,
+  .ai-layout {
+    grid-template-columns: 1fr;
+  }
+}

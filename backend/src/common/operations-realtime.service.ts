@@ -6,7 +6,10 @@ export type OperationsRealtimeDomain =
   | 'tables'
   | 'reservations'
   | 'waitlist'
-  | 'billing';
+  | 'billing'
+  | 'notifications'
+  | 'staff'
+  | 'automation';
 
 export type OperationsRealtimeEventType =
   | 'table_created'
@@ -31,7 +34,17 @@ export type OperationsRealtimeEventType =
   | 'payment_recorded'
   | 'invoice_paid'
   | 'payment_refunded'
-  | 'invoice_voided';
+  | 'invoice_voided'
+  | 'notification_created'
+  | 'notification_read'
+  | 'notifications_all_read'
+  | 'shift_created'
+  | 'shift_updated'
+  | 'shift_cancelled'
+  | 'schedule_published'
+  | 'shift_swap_requested'
+  | 'shift_swap_updated'
+  | 'automation_executed';
 
 /**
  * حمولة البث اللحظي الخالية من البيانات الحساسة (لا أرقام هواتف أو بريد أو مبالغ شخصية حساسة):
@@ -51,12 +64,18 @@ export const TABLES_REALTIME_CHANNEL = 'frontdesk-tables-feed';
 export const RESERVATIONS_REALTIME_CHANNEL = 'frontdesk-reservations-feed';
 export const WAITLIST_REALTIME_CHANNEL = 'frontdesk-waitlist-feed';
 export const BILLING_REALTIME_CHANNEL = 'frontdesk-billing-feed';
+export const STAFF_REALTIME_CHANNEL = 'operations-staff-feed';
+export const AUTOMATION_REALTIME_CHANNEL = 'management-automation-feed';
 
 export function getCustomerDomainChannel(
   domain: 'reservations' | 'waitlist' | 'billing',
   customerId: string,
 ): string {
   return `customer-${domain}:${customerId}`;
+}
+
+export function getUserNotificationsChannel(userId: string): string {
+  return `user-notifications:${userId}`;
 }
 
 @Injectable()
@@ -106,6 +125,18 @@ export class OperationsRealtimePublisher {
       if (params.customerId) {
         channels.add(getCustomerDomainChannel('billing', params.customerId));
       }
+    }
+    if (params.domain === 'notifications' && params.customerId) {
+      channels.add(getUserNotificationsChannel(params.customerId));
+    }
+    if (params.domain === 'staff') {
+      channels.add(STAFF_REALTIME_CHANNEL);
+      if (params.customerId) {
+        channels.add(getUserNotificationsChannel(params.customerId));
+      }
+    }
+    if (params.domain === 'automation') {
+      channels.add(AUTOMATION_REALTIME_CHANNEL);
     }
     for (const extra of params.extraChannels ?? []) {
       channels.add(extra);

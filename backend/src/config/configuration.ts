@@ -28,8 +28,31 @@ export interface AppConfig {
     publishableKey: string | null;
     secretKey: string | null;
   };
-  n8n: { baseUrl: string; webhookSecret: string | null };
-  gemini: { apiKey: string | null };
+  n8n: {
+    baseUrl: string;
+    webhookBaseUrl: string;
+    webhookSecret: string | null;
+    webhookTimeoutMs: number;
+    webhookReplayWindowSeconds: number;
+  };
+  automation: {
+    enabled: boolean;
+    retryLimit: number;
+    retryDelayMs: number;
+  };
+  gemini: {
+    apiKey: string | null;
+    model: string;
+    requestTimeoutMs: number;
+    maxOutputTokens: number;
+    dailyRequestLimit: number;
+    perUserMinuteLimit: number;
+  };
+  scheduling: {
+    enabled: boolean;
+    maxDailyShiftHours: number;
+    minRestHoursBetweenShifts: number;
+  };
   orders: {
     defaultTaxRatePct: number;
     kdsWarningThresholdPct: number;
@@ -142,11 +165,50 @@ export default (): AppConfig => {
         emptyToNull(process.env.SUPABASE_SECRET_KEY) ??
         emptyToNull(process.env.SUPABASE_SERVICE_ROLE_KEY),
     },
-    n8n: {
-      baseUrl: process.env.N8N_BASE_URL ?? 'http://localhost:5678',
-      webhookSecret: emptyToNull(process.env.N8N_WEBHOOK_SECRET),
+    n8n: (() => {
+      const baseUrl = (process.env.N8N_BASE_URL ?? 'http://localhost:5678')
+        .trim()
+        .replace(/\/$/, '');
+      const webhookBaseUrl = (
+        emptyToNull(process.env.N8N_WEBHOOK_BASE_URL) ?? `${baseUrl}/webhook`
+      ).replace(/\/$/, '');
+      return {
+        baseUrl,
+        webhookBaseUrl,
+        webhookSecret: emptyToNull(process.env.N8N_WEBHOOK_SECRET),
+        webhookTimeoutMs: Number(process.env.N8N_WEBHOOK_TIMEOUT_MS ?? 8000),
+        webhookReplayWindowSeconds: Number(
+          process.env.N8N_WEBHOOK_REPLAY_WINDOW_SECONDS ?? 300,
+        ),
+      };
+    })(),
+    automation: {
+      enabled:
+        (process.env.AUTOMATION_ENABLED ?? 'true').trim().toLowerCase() !==
+        'false',
+      retryLimit: Number(process.env.AUTOMATION_RETRY_LIMIT ?? 3),
+      retryDelayMs: Number(process.env.AUTOMATION_RETRY_DELAY_MS ?? 1000),
     },
-    gemini: { apiKey: emptyToNull(process.env.GEMINI_API_KEY) },
+    gemini: {
+      apiKey: emptyToNull(process.env.GEMINI_API_KEY),
+      model: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+      requestTimeoutMs: Number(process.env.GEMINI_REQUEST_TIMEOUT_MS ?? 25000),
+      maxOutputTokens: Number(process.env.GEMINI_MAX_OUTPUT_TOKENS ?? 2048),
+      dailyRequestLimit: Number(process.env.GEMINI_DAILY_REQUEST_LIMIT ?? 200),
+      perUserMinuteLimit: Number(
+        process.env.GEMINI_PER_USER_MINUTE_LIMIT ?? 15,
+      ),
+    },
+    scheduling: {
+      enabled:
+        (process.env.STAFF_SCHEDULING_ENABLED ?? 'true')
+          .trim()
+          .toLowerCase() !== 'false',
+      maxDailyShiftHours: Number(process.env.STAFF_MAX_DAILY_SHIFT_HOURS ?? 12),
+      minRestHoursBetweenShifts: Number(
+        process.env.STAFF_MIN_REST_HOURS_BETWEEN_SHIFTS ?? 8,
+      ),
+    },
     orders: {
       defaultTaxRatePct: orderTaxRatePct,
       kdsWarningThresholdPct: Number(

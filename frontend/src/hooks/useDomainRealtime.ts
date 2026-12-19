@@ -5,7 +5,14 @@ import type { RealtimeConnectionState } from './useOrdersRealtime'
 
 export interface DomainRealtimeEvent {
   eventId: string
-  domain: 'tables' | 'reservations' | 'waitlist' | 'billing'
+  domain:
+    | 'tables'
+    | 'reservations'
+    | 'waitlist'
+    | 'billing'
+    | 'notifications'
+    | 'staff'
+    | 'automation'
   eventType: string
   entityId: string
   referenceCode?: string | null
@@ -37,6 +44,16 @@ const EVENT_LABELS_AR: Record<string, string> = {
   invoice_paid: 'سداد فاتورة بالكامل',
   payment_refunded: 'تسجيل استرجاع مالي',
   invoice_voided: 'إلغاء محاسبي لفاتورة',
+  notification_created: 'وصول إشعار جديد',
+  notification_read: 'تحديث حالة قراءة إشعار',
+  notifications_all_read: 'تمييز جميع الإشعارات كمقروءة',
+  shift_created: 'إضافة وردية جديدة',
+  shift_updated: 'تحديث وردية',
+  shift_cancelled: 'إلغاء وردية',
+  schedule_published: 'نشر جدول ورديات',
+  shift_swap_requested: 'طلب تبديل وردية جديد',
+  shift_swap_updated: 'تحديث حالة طلب تبديل وردية',
+  automation_executed: 'تنفيذ حدث أتمتة n8n',
 }
 
 /**

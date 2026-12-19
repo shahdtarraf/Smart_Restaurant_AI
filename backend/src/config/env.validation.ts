@@ -50,9 +50,49 @@ export const envValidationSchema = Joi.object({
   SUPABASE_SERVICE_ROLE_KEY: Joi.string().optional().allow(''),
 
   N8N_BASE_URL: Joi.string().uri().default('http://localhost:5678'),
+  N8N_WEBHOOK_BASE_URL: Joi.string().uri().optional().allow(''),
   N8N_WEBHOOK_SECRET: Joi.string().optional().allow(''),
+  N8N_WEBHOOK_TIMEOUT_MS: Joi.number().integer().min(1000).max(60000).default(8000),
+  N8N_WEBHOOK_REPLAY_WINDOW_SECONDS: Joi.number()
+    .integer()
+    .min(30)
+    .max(3600)
+    .default(300),
+
+  AUTOMATION_ENABLED: Joi.boolean().default(true),
+  AUTOMATION_RETRY_LIMIT: Joi.number().integer().min(0).max(10).default(3),
+  AUTOMATION_RETRY_DELAY_MS: Joi.number()
+    .integer()
+    .min(100)
+    .max(30000)
+    .default(1000),
 
   GEMINI_API_KEY: Joi.string().optional().allow(''),
+  GEMINI_MODEL: Joi.string().trim().max(80).default('gemini-2.5-flash'),
+  GEMINI_REQUEST_TIMEOUT_MS: Joi.number()
+    .integer()
+    .min(3000)
+    .max(120000)
+    .default(25000),
+  GEMINI_MAX_OUTPUT_TOKENS: Joi.number()
+    .integer()
+    .min(256)
+    .max(8192)
+    .default(2048),
+  GEMINI_DAILY_REQUEST_LIMIT: Joi.number()
+    .integer()
+    .min(1)
+    .max(10000)
+    .default(200),
+  GEMINI_PER_USER_MINUTE_LIMIT: Joi.number()
+    .integer()
+    .min(1)
+    .max(120)
+    .default(15),
+
+  STAFF_SCHEDULING_ENABLED: Joi.boolean().default(true),
+  STAFF_MAX_DAILY_SHIFT_HOURS: Joi.number().min(4).max(16).default(12),
+  STAFF_MIN_REST_HOURS_BETWEEN_SHIFTS: Joi.number().min(0).max(24).default(8),
 
   ORDER_TAX_RATE_PCT: Joi.number().min(0).max(50).default(0),
   KDS_WARNING_THRESHOLD_PCT: Joi.number().min(50).max(100).default(80),
