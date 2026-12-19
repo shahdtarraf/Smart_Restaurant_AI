@@ -146,6 +146,18 @@ const positiveQtySchema = Joi.number()
 
 const isoDateOnlySchema = Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/);
 
+const isoTimestampStrictSchema = Joi.string()
+  .trim()
+  .pattern(
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/,
+  )
+  .custom((val: string, helpers) => {
+    if (Number.isNaN(Date.parse(val))) {
+      return helpers.error('any.invalid');
+    }
+    return val;
+  });
+
 export const listStockQuerySchema = Joi.object<ListStockQueryDto>({
   search: Joi.string().trim().max(120).allow('').optional(),
   stockStatus: Joi.string()
@@ -176,7 +188,7 @@ export const listMovementsQuerySchema = Joi.object<ListMovementsQueryDto>({
 export const historicalBalancesQuerySchema =
   Joi.object<HistoricalBalancesQueryDto>({
     asOf: Joi.alternatives()
-      .try(isoDateOnlySchema, Joi.string().isoDate())
+      .try(isoDateOnlySchema, isoTimestampStrictSchema)
       .optional(),
     ingredientId: Joi.string().uuid().optional(),
     search: Joi.string().trim().max(120).allow('').optional(),

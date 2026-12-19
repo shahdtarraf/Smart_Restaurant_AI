@@ -209,6 +209,17 @@ export interface InventoryAlertHistoryItemDto {
   createdAt: string;
 }
 
+export interface SupplierEvaluationMetricsDto {
+  score: number;
+  ratingLabelAr: string;
+  averageDeliveryValue: number;
+  healthyStockRatioPct: number;
+  lowOrOutIngredientsCount: number;
+  wasteEventsCountOnSuppliedItems: number;
+  daysSinceLastDelivery: number | null;
+  evaluationNoteAr: string;
+}
+
 export interface SupplierSummaryDto {
   supplierName: string;
   ingredientsCount: number;
@@ -216,6 +227,7 @@ export interface SupplierSummaryDto {
   totalReceivedTransactions: number;
   totalReceivedValuation: number;
   lastDeliveryAt: string | null;
+  evaluation: SupplierEvaluationMetricsDto;
   ingredients: Array<{
     ingredientId: string;
     code: string;
@@ -225,6 +237,12 @@ export interface SupplierSummaryDto {
     availableQty: number;
     stockStatus: StockLevelStatus;
   }>;
+}
+
+export interface SupplierDetailDto {
+  summary: SupplierSummaryDto;
+  recentDeliveries: InventoryMovementDto[];
+  relatedPurchaseSuggestions: PurchaseSuggestionDto[];
 }
 
 export interface PurchaseSuggestionDto {

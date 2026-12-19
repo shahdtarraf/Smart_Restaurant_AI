@@ -43,8 +43,16 @@ import {
   STOCK_STATUS_LABELS_AR,
   type StockLevelStatus,
   type SuggestionStatus,
+  type SupplierDetailDto,
+  type SupplierEvaluationMetricsDto,
   type SupplierSummaryDto,
 } from './inventory.types.js';
+import {
+  nextUtcDateString,
+  normalizeAsOfBoundary,
+  orderSameTimestampMovementsChronologically,
+  type LedgerChainNode,
+} from './ledger-history.helper.js';
 import { convertQuantityToIngredientUnit } from './unit-converter.js';
 
 export const INVENTORY_REPOSITORY = Symbol('INVENTORY_REPOSITORY');
@@ -111,6 +119,7 @@ export interface InventoryRepository {
     dto: KitchenShortageReportDto,
   ): Promise<InventoryAlertHistoryItemDto>;
   listSuppliers(): Promise<SupplierSummaryDto[]>;
+  getSupplierDetail(supplierName: string): Promise<SupplierDetailDto | null>;
   assignSupplierToIngredients(
     dto: AssignSupplierDto,
   ): Promise<{ updatedCount: number; supplierName: string }>;
@@ -184,6 +193,8 @@ interface MovementJoinRow extends pg.QueryResultRow {
   performed_by_name: string | null;
   notes: string | null;
   created_at: Date | string;
+  created_at_iso?: string | null;
+  row_ctid?: string | null;
 }
 
 function roundTo3(value: number): number {
@@ -411,8 +422,75 @@ function mapMovementRow(row: MovementJoinRow): InventoryMovementDto {
     idempotencyKey: parsed.idempotencyKey,
     performedByUserId: row.performed_by,
     performedByName: row.performed_by_name,
-    createdAt: toIso(row.created_at) ?? new Date().toISOString(),
+    createdAt:
+      row.created_at_iso ?? toIso(row.created_at) ?? new Date().toISOString(),
   };
+}
+
+/**
+ * Resolves any consecutive rows in a descending movement list that share the exact same
+ * `(ingredient_id, created_at_iso)` using the mathematical ledger balance chain so tied
+ * timestamps are never ordered arbitrarily by random UUID v4.
+ */
+function sortDescendingMovementsDeterministically(
+  rows: readonly MovementJoinRow[],
+): MovementJoinRow[] {
+  if (rows.length <= 1) return [...rows];
+  const result: MovementJoinRow[] = [];
+  let i = 0;
+
+  while (i < rows.length) {
+    const start = i;
+    const tsKey = rows[i].created_at_iso ?? toIso(rows[i].created_at) ?? '';
+    let j = i + 1;
+    while (
+      j < rows.length &&
+      (rows[j].created_at_iso ?? toIso(rows[j].created_at) ?? '') === tsKey
+    ) {
+      j += 1;
+    }
+
+    if (j - start === 1) {
+      result.push(rows[start]);
+    } else {
+      const slice = rows.slice(start, j);
+      const byIngredient = new Map<string, MovementJoinRow[]>();
+      const ingredientOrder: string[] = [];
+      for (const row of slice) {
+        let grp = byIngredient.get(row.ingredient_id);
+        if (!grp) {
+          grp = [];
+          byIngredient.set(row.ingredient_id, grp);
+          ingredientOrder.push(row.ingredient_id);
+        }
+        grp.push(row);
+      }
+      for (const ingId of ingredientOrder) {
+        const grp = byIngredient.get(ingId)!;
+        if (grp.length <= 1) {
+          result.push(...grp);
+        } else {
+          const nodes = grp.map((r) => ({
+            id: r.id,
+            onHandBefore: Number(r.on_hand_before),
+            onHandAfter: Number(r.on_hand_after),
+            reservedBefore: Number(r.reserved_before),
+            reservedAfter: Number(r.reserved_after),
+            ctid: r.row_ctid,
+            raw: r,
+          }));
+          const chronological =
+            orderSameTimestampMovementsChronologically(nodes);
+          for (let k = chronological.length - 1; k >= 0; k--) {
+            result.push(chronological[k].raw);
+          }
+        }
+      }
+    }
+    i = j;
+  }
+
+  return result;
 }
 
 const STOCK_JOIN_SELECT_SQL = `
@@ -463,7 +541,9 @@ const MOVEMENT_JOIN_SELECT_SQL = `
     tx.performed_by,
     u.full_name AS performed_by_name,
     tx.notes,
-    tx.created_at
+    tx.created_at,
+    to_char(tx.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at_iso,
+    tx.ctid::text AS row_ctid
   FROM public.inventory_transactions tx
   JOIN public.ingredients i ON i.id = tx.ingredient_id
   LEFT JOIN public.users u ON u.id = tx.performed_by
@@ -531,6 +611,38 @@ export class PgInventoryRepository implements InventoryRepository {
           'تم رفض العملية المكررة: سبق تسجيل هذه الحركة المخزنية بنفس مفتاح منع التكرار (Idempotency Key)',
       });
     }
+  }
+
+  private async fetchAllStockItems(filters?: {
+    isActive?: boolean;
+  }): Promise<InventoryStockItemDto[]> {
+    const conditions: string[] = [];
+    const values: unknown[] = [];
+
+    if (filters?.isActive !== undefined) {
+      values.push(filters.isActive);
+      conditions.push(`i.is_active = $${values.length}`);
+    }
+
+    const whereSql =
+      conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const allRes = await this.database.query<StockJoinRow>(
+      `
+        ${STOCK_JOIN_SELECT_SQL}
+        ${whereSql}
+        GROUP BY i.id, st.ingredient_id
+        ORDER BY
+          CASE COALESCE(st.stock_status, 'out_of_stock'::public.stock_level_status)
+            WHEN 'out_of_stock' THEN 0
+            WHEN 'critical' THEN 1
+            WHEN 'low' THEN 2
+            ELSE 3
+          END ASC,
+          i.name_ar ASC
+      `,
+      values,
+    );
+    return allRes.rows.map(mapStockRow);
   }
 
   async listStock(
@@ -615,7 +727,7 @@ export class PgInventoryRepository implements InventoryRepository {
 
     const [movRes, depRes] = await Promise.all([
       this.database.query<MovementJoinRow>(
-        `${MOVEMENT_JOIN_SELECT_SQL} WHERE tx.ingredient_id = $1 ORDER BY tx.created_at DESC, tx.id DESC LIMIT 25`,
+        `${MOVEMENT_JOIN_SELECT_SQL} WHERE tx.ingredient_id = $1 ORDER BY tx.created_at DESC, tx.ctid DESC LIMIT 25`,
         [ingredientId],
       ),
       this.database.query<{
@@ -668,7 +780,9 @@ export class PgInventoryRepository implements InventoryRepository {
 
     return {
       stock,
-      recentMovements: movRes.rows.map(mapMovementRow),
+      recentMovements: sortDescendingMovementsDeterministically(
+        movRes.rows,
+      ).map(mapMovementRow),
       dependentMenuItems,
     };
   }
@@ -1092,12 +1206,12 @@ export class PgInventoryRepository implements InventoryRepository {
       );
     }
     if (query.fromDate) {
-      values.push(`${query.fromDate}T00:00:00.000Z`);
+      values.push(`${query.fromDate}T00:00:00.000000Z`);
       conditions.push(`tx.created_at >= $${values.length}::timestamptz`);
     }
     if (query.toDate) {
-      values.push(`${query.toDate}T23:59:59.999Z`);
-      conditions.push(`tx.created_at <= $${values.length}::timestamptz`);
+      values.push(`${nextUtcDateString(query.toDate)}T00:00:00.000000Z`);
+      conditions.push(`tx.created_at < $${values.length}::timestamptz`);
     }
 
     const whereSql =
@@ -1113,14 +1227,16 @@ export class PgInventoryRepository implements InventoryRepository {
       `
         ${MOVEMENT_JOIN_SELECT_SQL}
         ${whereSql}
-        ORDER BY tx.created_at DESC, tx.id DESC
+        ORDER BY tx.created_at DESC, tx.ctid DESC
         LIMIT $${pagedValues.length - 1} OFFSET $${pagedValues.length}
       `,
       pagedValues,
     );
 
     return {
-      items: rowsRes.rows.map(mapMovementRow),
+      items: sortDescendingMovementsDeterministically(rowsRes.rows).map(
+        mapMovementRow,
+      ),
       total,
       page,
       pageSize,
@@ -1131,22 +1247,32 @@ export class PgInventoryRepository implements InventoryRepository {
   async getHistoricalBalances(
     query: HistoricalBalancesQueryDto,
   ): Promise<HistoricalInventoryBalancesDto> {
-    const rawAsOf = query.asOf?.trim();
-    let asOfIso: string;
-    if (!rawAsOf) {
-      asOfIso = new Date().toISOString().replace(/\.(\d{3})Z$/, '.$1999Z');
-    } else if (/^\d{4}-\d{2}-\d{2}$/.test(rawAsOf)) {
-      asOfIso = `${rawAsOf}T23:59:59.999999Z`;
-    } else {
-      const parsedIso = new Date(rawAsOf).toISOString();
-      const hasMicros = /\.\d{4,}/.test(rawAsOf);
-      asOfIso = hasMicros
-        ? rawAsOf
-        : parsedIso.replace(/\.(\d{3})Z$/, '.$1999Z');
-    }
+    const boundary = normalizeAsOfBoundary(query.asOf);
+    const beforeOp = boundary.isExclusiveUpperBound ? '<' : '<=';
+    const afterOp = boundary.isExclusiveUpperBound ? '>=' : '>';
 
     const conditions: string[] = [];
-    const values: unknown[] = [asOfIso];
+    const values: unknown[] = [];
+
+    let cutoffCteSql: string;
+    if (boundary.useServerNow) {
+      cutoffCteSql = `
+        WITH cutoff AS (
+          SELECT
+            clock_timestamp() AS ts,
+            to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts_iso
+        )
+      `;
+    } else {
+      values.push(boundary.sqlBoundaryIso);
+      cutoffCteSql = `
+        WITH cutoff AS (
+          SELECT
+            $1::timestamptz AS ts,
+            to_char($1::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ts_iso
+        )
+      `;
+    }
 
     if (query.ingredientId) {
       values.push(query.ingredientId);
@@ -1162,109 +1288,185 @@ export class PgInventoryRepository implements InventoryRepository {
     const whereSql =
       conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
+    interface RawTiedTxJson {
+      id: string;
+      on_hand_before: number;
+      on_hand_after: number;
+      reserved_before: number;
+      reserved_after: number;
+      unit_cost_snapshot: number | null;
+      created_at_iso: string;
+      ctid: string;
+    }
+
     const res = await this.database.query<{
+      cutoff_ts_iso: string;
       ingredient_id: string;
       code: string;
       name_ar: string;
       unit: MeasurementUnit;
       unit_cost: string | number;
       is_active: boolean;
-      ing_created_at: Date | string;
+      created_after_cutoff: boolean;
       current_on_hand: string | number | null;
       current_reserved: string | number | null;
-      before_tx_id: string | null;
-      before_on_hand_after: string | number | null;
-      before_reserved_after: string | number | null;
-      before_unit_cost: string | number | null;
-      before_created_at: Date | string | null;
-      after_tx_id: string | null;
-      after_on_hand_before: string | number | null;
-      after_reserved_before: string | number | null;
-      after_unit_cost: string | number | null;
+      before_tied_rows: RawTiedTxJson[] | null;
+      before_anchor_on_hand: string | number | null;
+      before_anchor_reserved: string | number | null;
+      after_tied_rows: RawTiedTxJson[] | null;
     }>(
       `
+        ${cutoffCteSql}
         SELECT
+          c.ts_iso AS cutoff_ts_iso,
           i.id AS ingredient_id,
           i.code,
           i.name_ar,
           i.unit,
           i.unit_cost,
           i.is_active,
-          i.created_at AS ing_created_at,
+          (i.created_at ${afterOp} c.ts) AS created_after_cutoff,
           st.on_hand_qty AS current_on_hand,
           st.reserved_qty AS current_reserved,
-          tx_before.id AS before_tx_id,
-          tx_before.on_hand_after AS before_on_hand_after,
-          tx_before.reserved_after AS before_reserved_after,
-          tx_before.unit_cost_snapshot AS before_unit_cost,
-          tx_before.created_at AS before_created_at,
-          tx_after.id AS after_tx_id,
-          tx_after.on_hand_before AS after_on_hand_before,
-          tx_after.reserved_before AS after_reserved_before,
-          tx_after.unit_cost_snapshot AS after_unit_cost
-        FROM public.ingredients i
+          before_grp.rows_json AS before_tied_rows,
+          before_anchor.on_hand_after AS before_anchor_on_hand,
+          before_anchor.reserved_after AS before_anchor_reserved,
+          after_grp.rows_json AS after_tied_rows
+        FROM cutoff c
+        CROSS JOIN public.ingredients i
         LEFT JOIN public.inventory_stock st ON st.ingredient_id = i.id
         LEFT JOIN LATERAL (
-          SELECT
-            t.id,
-            t.on_hand_after,
-            t.reserved_after,
-            t.unit_cost_snapshot,
-            t.created_at
+          SELECT MAX(t.created_at) AS max_ts
           FROM public.inventory_transactions t
           WHERE t.ingredient_id = i.id
-            AND t.created_at <= $1::timestamptz
-          ORDER BY t.created_at DESC, t.id DESC
-          LIMIT 1
-        ) tx_before ON true
+            AND t.created_at ${beforeOp} c.ts
+        ) before_max ON true
         LEFT JOIN LATERAL (
-          SELECT
-            t.id,
-            t.on_hand_before,
-            t.reserved_before,
-            t.unit_cost_snapshot
+          SELECT jsonb_agg(
+            jsonb_build_object(
+              'id', t.id,
+              'on_hand_before', t.on_hand_before,
+              'on_hand_after', t.on_hand_after,
+              'reserved_before', t.reserved_before,
+              'reserved_after', t.reserved_after,
+              'unit_cost_snapshot', t.unit_cost_snapshot,
+              'created_at_iso', to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+              'ctid', t.ctid::text
+            )
+            ORDER BY t.ctid ASC
+          ) AS rows_json
+          FROM public.inventory_transactions t
+          WHERE before_max.max_ts IS NOT NULL
+            AND t.ingredient_id = i.id
+            AND t.created_at = before_max.max_ts
+        ) before_grp ON true
+        LEFT JOIN LATERAL (
+          SELECT t.on_hand_after, t.reserved_after
+          FROM public.inventory_transactions t
+          WHERE before_max.max_ts IS NOT NULL
+            AND t.ingredient_id = i.id
+            AND t.created_at < before_max.max_ts
+          ORDER BY t.created_at DESC, t.ctid DESC
+          LIMIT 1
+        ) before_anchor ON true
+        LEFT JOIN LATERAL (
+          SELECT MIN(t.created_at) AS min_ts
           FROM public.inventory_transactions t
           WHERE t.ingredient_id = i.id
-            AND t.created_at > $1::timestamptz
-          ORDER BY t.created_at ASC, t.id ASC
-          LIMIT 1
-        ) tx_after ON true
+            AND t.created_at ${afterOp} c.ts
+        ) after_min ON true
+        LEFT JOIN LATERAL (
+          SELECT jsonb_agg(
+            jsonb_build_object(
+              'id', t.id,
+              'on_hand_before', t.on_hand_before,
+              'on_hand_after', t.on_hand_after,
+              'reserved_before', t.reserved_before,
+              'reserved_after', t.reserved_after,
+              'unit_cost_snapshot', t.unit_cost_snapshot,
+              'created_at_iso', to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+              'ctid', t.ctid::text
+            )
+            ORDER BY t.ctid ASC
+          ) AS rows_json
+          FROM public.inventory_transactions t
+          WHERE after_min.min_ts IS NOT NULL
+            AND t.ingredient_id = i.id
+            AND t.created_at = after_min.min_ts
+        ) after_grp ON true
         ${whereSql}
         ORDER BY i.name_ar ASC
       `,
       values,
     );
 
-    const asOfMs = Date.parse(asOfIso);
+    const toChainNodes = (
+      rawRows: RawTiedTxJson[],
+    ): Array<LedgerChainNode & { raw: RawTiedTxJson }> =>
+      rawRows.map((x) => ({
+        id: x.id,
+        onHandBefore: Number(x.on_hand_before),
+        onHandAfter: Number(x.on_hand_after),
+        reservedBefore: Number(x.reserved_before),
+        reservedAfter: Number(x.reserved_after),
+        ctid: x.ctid,
+        raw: x,
+      }));
+
     let totalOnHandValuation = 0;
     let totalAvailableValuation = 0;
+
+    const resolvedAsOfTimestamp = boundary.useServerNow
+      ? (res.rows[0]?.cutoff_ts_iso ?? boundary.displayAsOfIso)
+      : boundary.displayAsOfIso;
 
     const items: HistoricalInventoryBalanceItemDto[] = res.rows.map((r) => {
       let onHand = 0;
       let reserved = 0;
       let cost = Number(r.unit_cost ?? 0);
+      let lastMovementAtOrBefore: string | null = null;
       let source: HistoricalInventoryBalanceItemDto['reconstructionSource'] =
         'not_yet_created';
 
-      if (r.before_tx_id) {
-        onHand = Number(r.before_on_hand_after ?? 0);
-        reserved = Number(r.before_reserved_after ?? 0);
-        if (r.before_unit_cost !== null) cost = Number(r.before_unit_cost);
+      if (r.before_tied_rows && r.before_tied_rows.length > 0) {
+        const anchor =
+          r.before_anchor_on_hand !== null
+            ? {
+                onHand: Number(r.before_anchor_on_hand),
+                reserved: Number(r.before_anchor_reserved ?? 0),
+              }
+            : null;
+        const ordered = orderSameTimestampMovementsChronologically(
+          toChainNodes(r.before_tied_rows),
+          anchor,
+        );
+        const lastTx = ordered[ordered.length - 1].raw;
+        onHand = Number(lastTx.on_hand_after ?? 0);
+        reserved = Number(lastTx.reserved_after ?? 0);
+        if (lastTx.unit_cost_snapshot !== null) {
+          cost = Number(lastTx.unit_cost_snapshot);
+        }
+        lastMovementAtOrBefore = lastTx.created_at_iso;
         source = 'ledger_at_or_before';
-      } else if (r.after_tx_id) {
-        onHand = Number(r.after_on_hand_before ?? 0);
-        reserved = Number(r.after_reserved_before ?? 0);
-        if (r.after_unit_cost !== null) cost = Number(r.after_unit_cost);
+      } else if (r.created_after_cutoff) {
+        onHand = 0;
+        reserved = 0;
+        source = 'not_yet_created';
+      } else if (r.after_tied_rows && r.after_tied_rows.length > 0) {
+        const ordered = orderSameTimestampMovementsChronologically(
+          toChainNodes(r.after_tied_rows),
+        );
+        const firstSubsequentTx = ordered[0].raw;
+        onHand = Number(firstSubsequentTx.on_hand_before ?? 0);
+        reserved = Number(firstSubsequentTx.reserved_before ?? 0);
+        if (firstSubsequentTx.unit_cost_snapshot !== null) {
+          cost = Number(firstSubsequentTx.unit_cost_snapshot);
+        }
         source = 'ledger_before_first_subsequent';
       } else {
-        const ingCreatedMs = Date.parse(
-          toIso(r.ing_created_at) ?? asOfIso,
-        );
-        if (ingCreatedMs <= asOfMs) {
-          onHand = Number(r.current_on_hand ?? 0);
-          reserved = Number(r.current_reserved ?? 0);
-          source = 'current_baseline';
-        }
+        onHand = Number(r.current_on_hand ?? 0);
+        reserved = Number(r.current_reserved ?? 0);
+        source = 'current_baseline';
       }
 
       const available = roundTo3(Math.max(0, onHand - reserved));
@@ -1284,13 +1486,13 @@ export class PgInventoryRepository implements InventoryRepository {
         availableQtyAtTimestamp: available,
         unitCostSnapshot: roundTo2(cost),
         valuationAtTimestamp: valuation,
-        lastMovementAtOrBefore: toIso(r.before_created_at),
+        lastMovementAtOrBefore,
         reconstructionSource: source,
       };
     });
 
     return {
-      asOfTimestamp: asOfIso,
+      asOfTimestamp: resolvedAsOfTimestamp,
       totalIngredients: items.length,
       totalOnHandValuation: roundTo2(totalOnHandValuation),
       totalAvailableValuation: roundTo2(totalAvailableValuation),
@@ -1299,8 +1501,8 @@ export class PgInventoryRepository implements InventoryRepository {
   }
 
   async listActiveAlerts(): Promise<InventoryAlertItemDto[]> {
-    const [stockPage, ackRes] = await Promise.all([
-      this.listStock({ isActive: true, page: 1, pageSize: 500 }),
+    const [activeItems, ackRes] = await Promise.all([
+      this.fetchAllStockItems({ isActive: true }),
       this.database.query<{
         related_entity_id: string;
         read_at: Date | string | null;
@@ -1338,7 +1540,7 @@ export class PgInventoryRepository implements InventoryRepository {
 
     const alerts: InventoryAlertItemDto[] = [];
 
-    for (const item of stockPage.items) {
+    for (const item of activeItems) {
       const ack = latestAckByIngredient.get(item.ingredientId) ?? null;
 
       if (item.stockStatus === 'out_of_stock') {
@@ -1728,8 +1930,8 @@ export class PgInventoryRepository implements InventoryRepository {
   }
 
   async listSuppliers(): Promise<SupplierSummaryDto[]> {
-    const [stockPage, rxRes] = await Promise.all([
-      this.listStock({ page: 1, pageSize: 500 }),
+    const [allStockItems, rxRes, wasteRes] = await Promise.all([
+      this.fetchAllStockItems(),
       this.database.query<{
         ingredient_id: string;
         quantity_delta: string | number;
@@ -1750,9 +1952,38 @@ export class PgInventoryRepository implements InventoryRepository {
         WHERE tx.transaction_type IN ('restock', 'initial_stock')
         ORDER BY tx.created_at DESC
       `),
+      this.database.query<{
+        ingredient_id: string;
+        waste_count: number;
+      }>(`
+        SELECT
+          ingredient_id,
+          COUNT(*)::int AS waste_count
+        FROM public.inventory_transactions
+        WHERE transaction_type = 'waste'
+          AND created_at >= now() - interval '90 days'
+        GROUP BY ingredient_id
+      `),
     ]);
 
+    const wasteByIngredient = new Map<string, number>();
+    for (const w of wasteRes.rows) {
+      wasteByIngredient.set(w.ingredient_id, Number(w.waste_count ?? 0));
+    }
+
     const suppliersMap = new Map<string, SupplierSummaryDto>();
+
+    const emptyEval = (): SupplierEvaluationMetricsDto => ({
+      score: 0,
+      ratingLabelAr: 'مورّد مسجّل دون توريدات بعد',
+      averageDeliveryValue: 0,
+      healthyStockRatioPct: 100,
+      lowOrOutIngredientsCount: 0,
+      wasteEventsCountOnSuppliedItems: 0,
+      daysSinceLastDelivery: null,
+      evaluationNoteAr:
+        'تقييم حتمي مبني على سجل التوريدات وحالة توفر المكونات وحوادث الهدر/التلف خلال آخر 90 يوماً.',
+    });
 
     const ensureSupplier = (name: string): SupplierSummaryDto => {
       let entry = suppliersMap.get(name);
@@ -1764,6 +1995,7 @@ export class PgInventoryRepository implements InventoryRepository {
           totalReceivedTransactions: 0,
           totalReceivedValuation: 0,
           lastDeliveryAt: null,
+          evaluation: emptyEval(),
           ingredients: [],
         };
         suppliersMap.set(name, entry);
@@ -1771,7 +2003,7 @@ export class PgInventoryRepository implements InventoryRepository {
       return entry;
     };
 
-    for (const item of stockPage.items) {
+    for (const item of allStockItems) {
       if (!item.supplierName || item.supplierName.trim() === '') continue;
       const entry = ensureSupplier(item.supplierName.trim());
       entry.ingredientsCount += 1;
@@ -1804,9 +2036,134 @@ export class PgInventoryRepository implements InventoryRepository {
       }
     }
 
+    const nowMs = Date.now();
+    for (const entry of suppliersMap.values()) {
+      const lowOrOutCount = entry.ingredients.filter(
+        (ing) => ing.stockStatus !== 'normal',
+      ).length;
+      const healthyCount = entry.ingredients.length - lowOrOutCount;
+      const healthyStockRatioPct =
+        entry.ingredients.length > 0
+          ? roundTo2((healthyCount / entry.ingredients.length) * 100)
+          : 100;
+      const wasteEventsCount = entry.ingredients.reduce(
+        (acc, ing) => acc + (wasteByIngredient.get(ing.ingredientId) ?? 0),
+        0,
+      );
+      const averageDeliveryValue =
+        entry.totalReceivedTransactions > 0
+          ? roundTo2(
+              entry.totalReceivedValuation / entry.totalReceivedTransactions,
+            )
+          : 0;
+      const daysSinceLastDelivery = entry.lastDeliveryAt
+        ? Math.max(
+            0,
+            Math.floor((nowMs - Date.parse(entry.lastDeliveryAt)) / 86_400_000),
+          )
+        : null;
+
+      if (entry.totalReceivedTransactions === 0) {
+        entry.evaluation = {
+          score: 0,
+          ratingLabelAr: 'مورّد مسجّل دون توريدات بعد',
+          averageDeliveryValue: 0,
+          healthyStockRatioPct,
+          lowOrOutIngredientsCount: lowOrOutCount,
+          wasteEventsCountOnSuppliedItems: wasteEventsCount,
+          daysSinceLastDelivery: null,
+          evaluationNoteAr:
+            'لم تُسجّل عمليات توريد فعلية من هذا المورّد بعد لاحتساب مؤشر الأداء.',
+        };
+      } else {
+        const stockPenalty = (100 - healthyStockRatioPct) * 0.35;
+        const wastePenalty = Math.min(25, wasteEventsCount * 5);
+        const recencyPenalty =
+          daysSinceLastDelivery !== null && daysSinceLastDelivery > 30
+            ? Math.min(15, Math.floor((daysSinceLastDelivery - 30) / 10) * 5)
+            : 0;
+        const rawScore = Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(100 - stockPenalty - wastePenalty - recencyPenalty),
+          ),
+        );
+        const ratingLabelAr =
+          rawScore >= 85
+            ? 'ممتاز'
+            : rawScore >= 70
+              ? 'جيد جداً'
+              : rawScore >= 50
+                ? 'مقبول — يحتاج متابعة'
+                : 'يستوجب مراجعة فورية';
+
+        entry.evaluation = {
+          score: rawScore,
+          ratingLabelAr,
+          averageDeliveryValue,
+          healthyStockRatioPct,
+          lowOrOutIngredientsCount: lowOrOutCount,
+          wasteEventsCountOnSuppliedItems: wasteEventsCount,
+          daysSinceLastDelivery,
+          evaluationNoteAr: `مؤشر حتمي مبني على (${entry.totalReceivedTransactions}) توريد، نسبة توفر مكوناته (${healthyStockRatioPct}%)، وحوادث التلف/الهدر خلال 90 يوماً (${wasteEventsCount}).`,
+        };
+      }
+    }
+
     return [...suppliersMap.values()].sort((a, b) =>
       a.supplierName.localeCompare(b.supplierName, 'ar'),
     );
+  }
+
+  async getSupplierDetail(
+    supplierName: string,
+  ): Promise<SupplierDetailDto | null> {
+    const targetName = supplierName.trim();
+    if (!targetName) return null;
+
+    const allSuppliers = await this.listSuppliers();
+    const summary = allSuppliers.find(
+      (s) => s.supplierName.toLowerCase() === targetName.toLowerCase(),
+    );
+    if (!summary) return null;
+
+    const ingredientIds = summary.ingredients.map((i) => i.ingredientId);
+    const [deliveriesRes, suggestions] = await Promise.all([
+      this.database.query<MovementJoinRow>(
+        `
+          ${MOVEMENT_JOIN_SELECT_SQL}
+          WHERE tx.transaction_type IN ('restock', 'initial_stock')
+            AND (
+              STRPOS(COALESCE(tx.notes, ''), $1) > 0
+              OR (
+                STRPOS(COALESCE(tx.notes, ''), '[SUPPLIER:') = 0
+                AND LOWER(TRIM(COALESCE(i.supplier_name, ''))) = LOWER($2)
+              )
+            )
+          ORDER BY tx.created_at DESC, tx.ctid DESC
+          LIMIT 50
+        `,
+        [`[SUPPLIER:${summary.supplierName}]`, summary.supplierName],
+      ),
+      this.listPurchaseSuggestions(),
+    ]);
+
+    const ingSet = new Set(ingredientIds);
+    const relatedPurchaseSuggestions = suggestions.filter(
+      (sug) =>
+        ingSet.has(sug.ingredientId) ||
+        (sug.supplierName ?? '').trim().toLowerCase() ===
+          summary.supplierName.toLowerCase(),
+    );
+
+    return {
+      summary,
+      recentDeliveries: sortDescendingMovementsDeterministically(
+        deliveriesRes.rows,
+      ).map(mapMovementRow),
+      relatedPurchaseSuggestions,
+    };
   }
 
   async assignSupplierToIngredients(
@@ -2189,13 +2546,13 @@ export class PgInventoryRepository implements InventoryRepository {
 
   async getDashboard(): Promise<InventoryDashboardDto> {
     const [
-      stockPage,
+      allStockItems,
       recentMovementsPage,
       alerts,
       summaryTxRes,
       pendingSugRes,
     ] = await Promise.all([
-      this.listStock({ page: 1, pageSize: 500 }),
+      this.fetchAllStockItems(),
       this.listMovements({ page: 1, pageSize: 10 }),
       this.listActiveAlerts(),
       this.database.query<{
@@ -2219,7 +2576,7 @@ export class PgInventoryRepository implements InventoryRepository {
       ),
     ]);
 
-    const activeItems = stockPage.items.filter((i) => i.isActive);
+    const activeItems = allStockItems.filter((i) => i.isActive);
     let totalStockValuation = 0;
     let reservedStockValuation = 0;
     let availableStockValuation = 0;
@@ -2233,7 +2590,7 @@ export class PgInventoryRepository implements InventoryRepository {
 
     return {
       totalActiveIngredients: activeItems.length,
-      totalTrackedIngredients: stockPage.items.length,
+      totalTrackedIngredients: allStockItems.length,
       normalStockCount: activeItems.filter((i) => i.stockStatus === 'normal')
         .length,
       lowStockCount: activeItems.filter((i) => i.stockStatus === 'low').length,
@@ -2281,9 +2638,10 @@ export class PgInventoryRepository implements InventoryRepository {
       .slice(0, 10);
     const periodStart = query.periodStart ?? thirtyDaysAgo;
     const periodEnd = query.periodEnd ?? today;
+    const periodEndExclusive = `${nextUtcDateString(periodEnd)}T00:00:00.000000Z`;
 
-    const [stockPage, txSummaryRes, savedReportsRes] = await Promise.all([
-      this.listStock({ isActive: true, page: 1, pageSize: 500 }),
+    const [activeStockItems, txSummaryRes, savedReportsRes] = await Promise.all([
+      this.fetchAllStockItems({ isActive: true }),
       this.database.query<{
         transaction_type: InventoryTxType;
         cnt: number;
@@ -2297,12 +2655,12 @@ export class PgInventoryRepository implements InventoryRepository {
             COALESCE(SUM(ABS(quantity_delta)), 0) AS abs_qty,
             COALESCE(SUM(ABS(quantity_delta) * COALESCE(unit_cost_snapshot, 0)), 0) AS total_val
           FROM public.inventory_transactions
-          WHERE created_at >= ($1 || 'T00:00:00.000Z')::timestamptz
-            AND created_at <= ($2 || 'T23:59:59.999Z')::timestamptz
+          WHERE created_at >= ($1 || 'T00:00:00.000000Z')::timestamptz
+            AND created_at < $2::timestamptz
           GROUP BY transaction_type
           ORDER BY cnt DESC
         `,
-        [periodStart, periodEnd],
+        [periodStart, periodEndExclusive],
       ),
       this.database.query<{
         id: string;
@@ -2331,7 +2689,7 @@ export class PgInventoryRepository implements InventoryRepository {
 
     let totalOnHandValuation = 0;
     let totalAvailableValuation = 0;
-    for (const item of stockPage.items) {
+    for (const item of activeStockItems) {
       const c = item.unitCost ?? 0;
       totalOnHandValuation += item.onHandQty * c;
       totalAvailableValuation += item.availableQty * c;
@@ -2363,19 +2721,19 @@ export class PgInventoryRepository implements InventoryRepository {
       periodEnd,
       generatedAt: new Date().toISOString(),
       totals: {
-        activeIngredients: stockPage.items.length,
+        activeIngredients: activeStockItems.length,
         totalOnHandValuation: roundTo2(totalOnHandValuation),
         totalAvailableValuation: roundTo2(totalAvailableValuation),
         totalReceivedCostInPeriod: roundTo2(totalReceivedCostInPeriod),
         totalWasteAndDamageCostInPeriod: roundTo2(
           totalWasteAndDamageCostInPeriod,
         ),
-        lowOrOutCount: stockPage.items.filter(
+        lowOrOutCount: activeStockItems.filter(
           (i) => i.stockStatus !== 'normal',
         ).length,
       },
       movementBreakdown,
-      stockValuationItems: stockPage.items.map((i) => ({
+      stockValuationItems: activeStockItems.map((i) => ({
         ingredientId: i.ingredientId,
         code: i.code,
         nameAr: i.nameAr,

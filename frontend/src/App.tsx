@@ -51,6 +51,9 @@ const InventoryAlertsPage = lazy(
 const SuppliersProcurementPage = lazy(
   () => import('./pages/inventory/SuppliersProcurementPage'),
 )
+const SupplierDetailPage = lazy(
+  () => import('./pages/inventory/SupplierDetailPage'),
+)
 const InventoryReportsPage = lazy(
   () => import('./pages/inventory/InventoryReportsPage'),
 )
@@ -104,6 +107,26 @@ function AppRoutes() {
         <IngredientDetailPage
           key={targetIngredientId}
           ingredientId={targetIngredientId}
+        />
+      </ProtectedRoute>
+    )
+  }
+
+  const supplierDetailMatch = /^\/inventory\/suppliers\/(.+)$/.exec(pathname)
+  if (supplierDetailMatch) {
+    let decodedSupplier = supplierDetailMatch[1]
+    try {
+      decodedSupplier = decodeURIComponent(supplierDetailMatch[1])
+    } catch {
+      // keep raw segment if malformed percent encoding
+    }
+    return (
+      <ProtectedRoute
+        allowedRoles={['inventory_officer', 'manager', 'owner']}
+      >
+        <SupplierDetailPage
+          key={decodedSupplier}
+          supplierName={decodedSupplier}
         />
       </ProtectedRoute>
     )

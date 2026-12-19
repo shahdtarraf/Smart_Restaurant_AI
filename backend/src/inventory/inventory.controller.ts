@@ -61,6 +61,7 @@ import type {
   PaginatedResult,
   PhysicalCountReconciliationResultDto,
   PurchaseSuggestionDto,
+  SupplierDetailDto,
   SupplierSummaryDto,
 } from './inventory.types.js';
 
@@ -237,6 +238,14 @@ export class InventoryController {
   @Roles('inventory_officer', 'manager', 'owner')
   listSuppliers(): Promise<SupplierSummaryDto[]> {
     return this.inventoryService.listSuppliers();
+  }
+
+  @Get('suppliers/:supplierName')
+  @Roles('inventory_officer', 'manager', 'owner')
+  getSupplierDetail(
+    @Param('supplierName') supplierName: string,
+  ): Promise<SupplierDetailDto> {
+    return this.inventoryService.getSupplierDetail(supplierName);
   }
 
   @Post('suppliers/assign')

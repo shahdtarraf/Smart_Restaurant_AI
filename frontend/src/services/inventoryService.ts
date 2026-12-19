@@ -16,6 +16,7 @@ import type {
   PurchaseSuggestion,
   StockLevelStatus,
   SuggestionStatus,
+  SupplierDetail,
   SupplierSummary,
 } from '../types/inventory'
 import { apiPatch, apiPost, apiRequest } from './api'
@@ -224,6 +225,14 @@ export function submitKitchenShortageReportApi(payload: {
 
 export function fetchSuppliersApi(): Promise<SupplierSummary[]> {
   return apiRequest<SupplierSummary[]>('/inventory/suppliers')
+}
+
+export function fetchSupplierDetailApi(
+  supplierName: string,
+): Promise<SupplierDetail> {
+  return apiRequest<SupplierDetail>(
+    `/inventory/suppliers/${encodeURIComponent(supplierName)}`,
+  )
 }
 
 export function assignSupplierToIngredientsApi(payload: {

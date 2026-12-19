@@ -1275,5 +1275,237 @@ describe.skipIf(!liveDbUrl)(
         rlsClient.release();
       }
     });
+
+    it('يثبت دقة الأرصدة التاريخية على مستوى الميكروثانية وترتيب الحركات المتطابقة التوقيت وحدود الأيام وتفاصيل وتقييم المورّدين وتكرار الجرد والتسوية', async () => {
+      const suffix = randomUUID().slice(0, 6).toUpperCase();
+
+      // 1. إنشاء مكون جديد لاختبار الدقة التاريخية وتطابق الطوابع الزمنية
+      const ingRes = await request(app.getHttpServer())
+        .post('/api/v1/menu/ingredients')
+        .set('Authorization', `Bearer ${tokens.manager}`)
+        .send({
+          code: `HIST-${suffix}`,
+          nameAr: `مكون اختبار الدقة التاريخية ${suffix}`,
+          unit: 'kg',
+          unitCost: 20,
+          storageCategory: 'dry',
+          isPerishable: false,
+          isActive: true,
+        })
+        .expect(201);
+      const histIngId = ingRes.body.id as string;
+
+      // ضبط created_at للمكون إلى 2026-12-10T08:00:00.000000Z لاختبار ما قبل الإنشاء
+      await txDbService.query(
+        `UPDATE public.ingredients SET created_at = '2026-12-10T08:00:00.000000Z'::timestamptz WHERE id = $1`,
+        [histIngId],
+      );
+
+      // إدراج حركتين بنفس الميكروثانية بالضبط مع UUIDs معكوسة عمداً:
+      // الحركة الأولى (0 -> 50) تحمل UUID أكبر (ffff...) والثانية (50 -> 42) تحمل UUID أصغر (0000...)
+      // وحركة ثالثة بعد 200 ميكروثانية ضمن نفس الملي ثانية (42 -> 37)
+      // وحركة رابعة في آخر 500 ميكروثانية من اليوم التالي (23:59:59.999500Z)
+      const highUuid = `ffff${randomUUID().slice(4)}`;
+      const lowUuid = `0000${randomUUID().slice(4)}`;
+      const thirdUuid = randomUUID();
+      const endOfDayUuid = randomUUID();
+
+      await txDbService.query(
+        `
+          INSERT INTO public.inventory_transactions (
+            id, ingredient_id, transaction_type, quantity_delta,
+            on_hand_before, on_hand_after, reserved_before, reserved_after,
+            unit_cost_snapshot, performed_by, notes, created_at
+          ) VALUES
+            ($1, $5, 'restock', 50, 0, 50, 0, 0, 20, $6, '[SUBTYPE:restock] توريد متزامن أول', '2026-12-10T12:00:00.123456Z'::timestamptz),
+            ($2, $5, 'adjustment', -8, 50, 42, 0, 0, 20, $6, '[SUBTYPE:issuance] صرف متزامن ثانٍ', '2026-12-10T12:00:00.123456Z'::timestamptz),
+            ($3, $5, 'waste', -5, 42, 37, 0, 0, 20, $6, '[SUBTYPE:waste] هدر ضمن نفس الملي ثانية', '2026-12-10T12:00:00.123656Z'::timestamptz),
+            ($4, $5, 'adjustment', -2, 37, 35, 0, 0, 20, $6, '[SUBTYPE:manual_adjustment] حركة نهاية اليوم .999500Z', '2026-12-11T23:59:59.999500Z'::timestamptz)
+        `,
+        [
+          highUuid,
+          lowUuid,
+          thirdUuid,
+          endOfDayUuid,
+          histIngId,
+          actorIds.inventory_officer,
+        ],
+      );
+      await txDbService.query(
+        `UPDATE public.inventory_stock SET on_hand_qty = 35 WHERE ingredient_id = $1`,
+        [histIngId],
+      );
+
+      // أ. قبل إنشاء المكون: يجب أن يُعاد not_yet_created ورصيد 0 حتى مع وجود حركات لاحقة
+      const beforeCreate = await request(app.getHttpServer())
+        .get(
+          `/api/v1/inventory/historical-balances?ingredientId=${histIngId}&asOf=${encodeURIComponent('2026-12-09T23:59:59.000000Z')}`,
+        )
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .expect(200);
+      expect(beforeCreate.body.items[0].onHandQtyAtTimestamp).toBe(0);
+      expect(beforeCreate.body.items[0].reconstructionSource).toBe(
+        'not_yet_created',
+      );
+
+      // ب. بعد إنشاء المكون وقبل أول حركة: يجب أن يُعاد 0 بمصدر ledger_before_first_subsequent
+      const afterCreateBeforeTx = await request(app.getHttpServer())
+        .get(
+          `/api/v1/inventory/historical-balances?ingredientId=${histIngId}&asOf=${encodeURIComponent('2026-12-10T10:00:00.000000Z')}`,
+        )
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .expect(200);
+      expect(afterCreateBeforeTx.body.items[0].onHandQtyAtTimestamp).toBe(0);
+      expect(afterCreateBeforeTx.body.items[0].reconstructionSource).toBe(
+        'ledger_before_first_subsequent',
+      );
+
+      // ج. عند 12:00:00.123456Z بالضبط: يجب أن يعيد 42 (وليس 50 بسبب UUID المعكوس ولا 37 بسبب تضخيم .999)
+      const exactTie = await request(app.getHttpServer())
+        .get(
+          `/api/v1/inventory/historical-balances?ingredientId=${histIngId}&asOf=${encodeURIComponent('2026-12-10T12:00:00.123456Z')}`,
+        )
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .expect(200);
+      expect(exactTie.body.items[0].onHandQtyAtTimestamp).toBe(42);
+      expect(exactTie.body.items[0].lastMovementAtOrBefore).toBe(
+        '2026-12-10T12:00:00.123456Z',
+      );
+
+      // د. عند 12:00:00.123500Z (بين الحركة الثانية والثالثة ضمن نفس الملي ثانية): يبقى 42 بالضبط
+      const midMilli = await request(app.getHttpServer())
+        .get(
+          `/api/v1/inventory/historical-balances?ingredientId=${histIngId}&asOf=${encodeURIComponent('2026-12-10T12:00:00.123500Z')}`,
+        )
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .expect(200);
+      expect(midMilli.body.items[0].onHandQtyAtTimestamp).toBe(42);
+
+      // هـ. عند 12:00:00.123656Z: يدخل الهدر ويصبح الرصيد 37
+      const afterThird = await request(app.getHttpServer())
+        .get(
+          `/api/v1/inventory/historical-balances?ingredientId=${histIngId}&asOf=${encodeURIComponent('2026-12-10T12:00:00.123656Z')}`,
+        )
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .expect(200);
+      expect(afterThird.body.items[0].onHandQtyAtTimestamp).toBe(37);
+
+      // و. حد اليوم YYYY-MM-DD يجب أن يشمل حركة 23:59:59.999500Z سواء في الأرصدة التاريخية أو قائمة الحركات
+      const endOfDayHist = await request(app.getHttpServer())
+        .get(
+          `/api/v1/inventory/historical-balances?ingredientId=${histIngId}&asOf=2026-12-11`,
+        )
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .expect(200);
+      expect(endOfDayHist.body.items[0].onHandQtyAtTimestamp).toBe(35);
+
+      const endOfDayMovs = await request(app.getHttpServer())
+        .get(
+          `/api/v1/inventory/movements?ingredientId=${histIngId}&fromDate=2026-12-11&toDate=2026-12-11`,
+        )
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .expect(200);
+      expect(endOfDayMovs.body.items).toHaveLength(1);
+      expect(endOfDayMovs.body.items[0].createdAt).toBe(
+        '2026-12-11T23:59:59.999500Z',
+      );
+
+      // ز. ترتيب قائمة الحركات الكاملة للحركات المتطابقة التوقيت (أحدث حركة أولاً: 35 <- 37 <- 42 <- 50)
+      const allHistMovs = await request(app.getHttpServer())
+        .get(`/api/v1/inventory/movements?ingredientId=${histIngId}`)
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .expect(200);
+      expect(
+        (allHistMovs.body.items as InventoryMovementDto[]).map(
+          (m) => m.onHandAfter,
+        ),
+      ).toEqual([35, 37, 42, 50]);
+
+      // 2. اختبار تكرار الجرد الفعلي والتسويات اليدوية بنفس Idempotency Key
+      const dupAdjKey = `dup_adj_${suffix}`;
+      await request(app.getHttpServer())
+        .post('/api/v1/inventory/movements/adjust')
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .send({
+          ingredientId: histIngId,
+          direction: 'decrease',
+          quantity: 1,
+          reason: 'تسوية اختبار تكرار الطلب',
+          idempotencyKey: dupAdjKey,
+        })
+        .expect(201);
+
+      const dupAdjRetry = await request(app.getHttpServer())
+        .post('/api/v1/inventory/movements/adjust')
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .send({
+          ingredientId: histIngId,
+          direction: 'decrease',
+          quantity: 1,
+          reason: 'تسوية اختبار تكرار الطلب',
+          idempotencyKey: dupAdjKey,
+        })
+        .expect(409);
+      expect(dupAdjRetry.body.errorCode).toBe('DUPLICATE_INVENTORY_TRANSACTION');
+
+      const dupCountKey = `dup_cnt_${suffix}`;
+      await request(app.getHttpServer())
+        .post('/api/v1/inventory/movements/physical-count')
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .send({
+          ingredientId: histIngId,
+          countedQty: 33,
+          reason: 'جرد اختبار تكرار مع فرق -1',
+          idempotencyKey: dupCountKey,
+        })
+        .expect(200);
+
+      const dupCountRetry = await request(app.getHttpServer())
+        .post('/api/v1/inventory/movements/physical-count')
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .send({
+          ingredientId: histIngId,
+          countedQty: 33,
+          reason: 'جرد اختبار تكرار مع فرق -1',
+          idempotencyKey: dupCountKey,
+        })
+        .expect(409);
+      expect(dupCountRetry.body.errorCode).toBe(
+        'DUPLICATE_INVENTORY_TRANSACTION',
+      );
+
+      // 3. اختبار صفحة تفاصيل وتقييم المورّد (Supplier Details & Deterministic Evaluation) وصلاحياتها
+      const supplierDetailRes = await request(app.getHttpServer())
+        .get(
+          `/api/v1/inventory/suppliers/${encodeURIComponent('شركة مطاحن الشام')}`,
+        )
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .expect(200);
+
+      expect(supplierDetailRes.body.summary.supplierName).toBe(
+        'شركة مطاحن الشام',
+      );
+      expect(
+        supplierDetailRes.body.summary.evaluation.score,
+      ).toBeGreaterThanOrEqual(0);
+      expect(
+        supplierDetailRes.body.summary.evaluation.score,
+      ).toBeLessThanOrEqual(100);
+      expect(supplierDetailRes.body.recentDeliveries.length).toBeGreaterThan(0);
+
+      await request(app.getHttpServer())
+        .get(
+          `/api/v1/inventory/suppliers/${encodeURIComponent('شركة مطاحن الشام')}`,
+        )
+        .set('Authorization', `Bearer ${tokens.kitchen_staff}`)
+        .expect(403);
+
+      await request(app.getHttpServer())
+        .get(
+          `/api/v1/inventory/suppliers/${encodeURIComponent(`مورّد-غير-موجود-${suffix}`)}`,
+        )
+        .set('Authorization', `Bearer ${tokens.inventory_officer}`)
+        .expect(404);
+    }, 45_000);
   },
 );

@@ -35,6 +35,7 @@ import type {
   PaginatedResult,
   PhysicalCountReconciliationResultDto,
   PurchaseSuggestionDto,
+  SupplierDetailDto,
   SupplierSummaryDto,
 } from './inventory.types.js';
 
@@ -263,6 +264,19 @@ export class InventoryService {
 
   async listSuppliers(): Promise<SupplierSummaryDto[]> {
     return this.inventoryRepo.listSuppliers();
+  }
+
+  async getSupplierDetail(supplierName: string): Promise<SupplierDetailDto> {
+    const cleaned = supplierName.trim();
+    const detail = await this.inventoryRepo.getSupplierDetail(cleaned);
+    if (!detail) {
+      throw new NotFoundException({
+        statusCode: 404,
+        errorCode: 'SUPPLIER_NOT_FOUND',
+        message: 'لم يتم العثور على المورّد المطلوب في سجلات المخزون',
+      });
+    }
+    return detail;
   }
 
   async assignSupplier(

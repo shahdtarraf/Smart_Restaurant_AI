@@ -171,6 +171,7 @@ describe('Inventory Ledger Structured Notes & Service Orchestration', () => {
     const repoMock = {
       executeAtomicStockMovement: executeSpy,
       getStockDetail: vi.fn().mockResolvedValue(null),
+      getSupplierDetail: vi.fn().mockResolvedValue(null),
     } as unknown as InventoryRepository;
 
     const service = new InventoryService(repoMock);
@@ -241,6 +242,10 @@ describe('Inventory Ledger Structured Notes & Service Orchestration', () => {
 
     await expect(
       service.getStockDetail(officer, '99999999-9999-4999-8999-999999999999'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    await expect(
+      service.getSupplierDetail('مورّد غير موجود'),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react'
 import InventorySubnav from '../../components/InventorySubnav'
 import { useAuth } from '../../context/useAuth'
+import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import {
   assignSupplierToIngredientsApi,
@@ -231,21 +232,38 @@ export default function SuppliersProcurementPage() {
                       })
                     : 'لا توجد توريدات مسجلة بعد'}
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  onClick={() =>
-                    setSelectedSupplierFilter(
-                      selectedSupplierFilter === sup.supplierName
-                        ? ''
-                        : sup.supplierName,
-                    )
-                  }
-                >
-                  {selectedSupplierFilter === sup.supplierName
-                    ? 'إلغاء تصفية سجل الاستلام'
-                    : 'عرض توريدات هذا المورّد'}
-                </button>
+                <div className="field-hint">
+                  التقييم الحتمي:{' '}
+                  <strong>
+                    {sup.totalReceivedTransactions > 0
+                      ? `${sup.evaluation.score}/100 (${sup.evaluation.ratingLabelAr})`
+                      : sup.evaluation.ratingLabelAr}
+                  </strong>{' '}
+                  • سلامة المخزون: {sup.evaluation.healthyStockRatioPct}%
+                </div>
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <AppLink
+                    to={`/inventory/suppliers/${encodeURIComponent(sup.supplierName)}`}
+                    className="btn btn-sm btn-primary"
+                  >
+                    تفاصيل وتقييم المورّد
+                  </AppLink>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() =>
+                      setSelectedSupplierFilter(
+                        selectedSupplierFilter === sup.supplierName
+                          ? ''
+                          : sup.supplierName,
+                      )
+                    }
+                  >
+                    {selectedSupplierFilter === sup.supplierName
+                      ? 'إلغاء التصفية'
+                      : 'تصفية التوريدات'}
+                  </button>
+                </div>
               </div>
             ))}
           </div>
