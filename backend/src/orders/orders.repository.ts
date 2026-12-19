@@ -1215,6 +1215,19 @@ export class PgOrdersRepository implements OrdersRepository {
             },
           });
 
+          if (dto.orderType === 'dine_in' && dto.tableId) {
+            await client.query(
+              `
+                UPDATE public.restaurant_tables
+                   SET status = 'occupied'::public.restaurant_table_status
+                 WHERE id = $1
+                   AND is_active = true
+                   AND status IN ('available', 'reserved')
+              `,
+              [dto.tableId],
+            );
+          }
+
           return rpcResult.order_id;
         });
         break;
@@ -1373,10 +1386,11 @@ export class PgOrdersRepository implements OrdersRepository {
         id: string;
         order_number: string;
         customer_id: string | null;
+        table_id: string | null;
         order_type: OrderType;
         order_status: OrderLifecycleStatus;
       }>(
-        `SELECT id, order_number, customer_id, order_type, order_status FROM public.orders WHERE id = $1 FOR UPDATE`,
+        `SELECT id, order_number, customer_id, table_id, order_type, order_status FROM public.orders WHERE id = $1 FOR UPDATE`,
         [orderId],
       );
       const order = res.rows[0];
@@ -1619,10 +1633,11 @@ export class PgOrdersRepository implements OrdersRepository {
         id: string;
         order_number: string;
         customer_id: string | null;
+        table_id: string | null;
         order_type: OrderType;
         order_status: OrderLifecycleStatus;
       }>(
-        `SELECT id, order_number, customer_id, order_type, order_status FROM public.orders WHERE id = $1 FOR UPDATE`,
+        `SELECT id, order_number, customer_id, table_id, order_type, order_status FROM public.orders WHERE id = $1 FOR UPDATE`,
         [orderId],
       );
       const order = res.rows[0];
@@ -1699,10 +1714,11 @@ export class PgOrdersRepository implements OrdersRepository {
         id: string;
         order_number: string;
         customer_id: string | null;
+        table_id: string | null;
         order_type: OrderType;
         order_status: OrderLifecycleStatus;
       }>(
-        `SELECT id, order_number, customer_id, order_type, order_status FROM public.orders WHERE id = $1 FOR UPDATE`,
+        `SELECT id, order_number, customer_id, table_id, order_type, order_status FROM public.orders WHERE id = $1 FOR UPDATE`,
         [orderId],
       );
       const order = res.rows[0];
@@ -1775,10 +1791,11 @@ export class PgOrdersRepository implements OrdersRepository {
         id: string;
         order_number: string;
         customer_id: string | null;
+        table_id: string | null;
         order_type: OrderType;
         order_status: OrderLifecycleStatus;
       }>(
-        `SELECT id, order_number, customer_id, order_type, order_status FROM public.orders WHERE id = $1 FOR UPDATE`,
+        `SELECT id, order_number, customer_id, table_id, order_type, order_status FROM public.orders WHERE id = $1 FOR UPDATE`,
         [orderId],
       );
       const order = res.rows[0];
@@ -1828,6 +1845,30 @@ export class PgOrdersRepository implements OrdersRepository {
         actorName: actor.fullName,
         eventType: 'order_completed',
       });
+
+      if (order.order_type === 'dine_in' && order.table_id) {
+        const remainingRes = await client.query<{ cnt: number }>(
+          `
+            SELECT COUNT(*)::int AS cnt
+            FROM public.orders
+            WHERE table_id = $1
+              AND id <> $2
+              AND order_status NOT IN ('completed', 'cancelled')
+          `,
+          [order.table_id, orderId],
+        );
+        if ((remainingRes.rows[0]?.cnt ?? 0) === 0) {
+          await client.query(
+            `
+              UPDATE public.restaurant_tables
+                 SET status = 'cleaning'::public.restaurant_table_status
+               WHERE id = $1
+                 AND status = 'occupied'
+            `,
+            [order.table_id],
+          );
+        }
+      }
     });
 
     const detail = await this.fetchOrderDetailWithClient(this.database, {
@@ -1853,10 +1894,11 @@ export class PgOrdersRepository implements OrdersRepository {
         id: string;
         order_number: string;
         customer_id: string | null;
+        table_id: string | null;
         order_type: OrderType;
         order_status: OrderLifecycleStatus;
       }>(
-        `SELECT id, order_number, customer_id, order_type, order_status FROM public.orders WHERE id = $1 FOR UPDATE`,
+        `SELECT id, order_number, customer_id, table_id, order_type, order_status FROM public.orders WHERE id = $1 FOR UPDATE`,
         [orderId],
       );
       const order = res.rows[0];

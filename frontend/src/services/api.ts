@@ -243,3 +243,60 @@ export async function apiUploadFormData<T>(
     timeoutMs: options.timeoutMs ?? 25_000,
   })
 }
+
+export async function apiFetchBlob(
+  path: string,
+  options: { timeoutMs?: number } = {},
+): Promise<Blob> {
+  const { timeoutMs = 25_000 } = options
+  let currentSession = getStoredSession()
+  if (
+    currentSession &&
+    isSessionExpiredOrExpiring(currentSession, 30) &&
+    currentSession.refreshToken
+  ) {
+    const refreshed = await executeSingleFlightRefresh(
+      currentSession.refreshToken,
+    )
+    if (refreshed) {
+      currentSession = refreshed
+    }
+  }
+
+  const performFetch = (accessToken: string | null) => {
+    const headers: Record<string, string> = {
+      Accept: 'application/pdf, application/octet-stream',
+    }
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`
+    }
+    return fetch(`${env.apiBaseUrl}${path}`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+  }
+
+  let response = await performFetch(currentSession?.accessToken ?? null)
+  if (response.status === 401 && currentSession?.refreshToken) {
+    const refreshed = await executeSingleFlightRefresh(
+      currentSession.refreshToken,
+    )
+    if (refreshed) {
+      response = await performFetch(refreshed.accessToken)
+    }
+  }
+
+  if (!response.ok) {
+    const errObj = (await response.json().catch(() => ({}))) as ErrorPayload
+    const rawMsg = Array.isArray(errObj.message)
+      ? errObj.message.join(' — ')
+      : errObj.message
+    throw new ApiError(rawMsg || `HTTP ${response.status}`, response.status, {
+      errorCode: errObj.errorCode,
+      details: errObj.details,
+    })
+  }
+
+  return response.blob()
+}

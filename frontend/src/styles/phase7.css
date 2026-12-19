@@ -1,0 +1,343 @@
+/* تنسيقات المرحلة 7 — الطاولات وخريطة الصالة، الحجوزات، قائمة الانتظار، والفواتير والمدفوعات (Responsive RTL) */
+
+/* ==========================================================================
+   خريطة الصالة التفاعلية (Floor Plan)
+   ========================================================================== */
+.floor-plan-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.floor-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.floor-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.floor-dot-available {
+  background: #16a34a;
+}
+.floor-dot-reserved {
+  background: #d97706;
+}
+.floor-dot-occupied {
+  background: #dc2626;
+}
+.floor-dot-cleaning {
+  background: #0284c7;
+}
+.floor-dot-out_of_service {
+  background: #64748b;
+}
+
+.floor-canvas-shell {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background:
+    radial-gradient(#cbd5e1 1px, transparent 1px),
+    linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  background-size: 20px 20px, 100% 100%;
+  padding: 1rem;
+}
+
+.floor-canvas-stage {
+  position: relative;
+  min-width: 960px;
+  height: 760px;
+}
+
+.floor-zone-divider {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  top: 390px;
+  border-top: 2px dashed #94a3b8;
+  display: flex;
+  justify-content: space-between;
+  padding-top: 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.floor-table-node {
+  position: absolute;
+  width: 158px;
+  min-height: 102px;
+  padding: 0.65rem 0.75rem;
+  border-radius: 12px;
+  border: 2px solid var(--border-subtle);
+  background: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.07);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.25rem;
+  text-align: right;
+  font-family: inherit;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.floor-table-node:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.12);
+}
+
+.floor-table-node.selected {
+  outline: 3px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+.floor-table-node.shape-round {
+  border-radius: 999px;
+  width: 138px;
+  height: 138px;
+  align-items: center;
+  text-align: center;
+  justify-content: center;
+}
+
+.floor-table-node.shape-square {
+  width: 132px;
+  min-height: 118px;
+}
+
+.floor-table-node.shape-booth {
+  border-radius: 20px 6px 20px 6px;
+}
+
+.floor-table-node.status-available {
+  border-color: #16a34a;
+  background: #f0fdf4;
+}
+
+.floor-table-node.status-reserved {
+  border-color: #d97706;
+  background: #fffbeb;
+}
+
+.floor-table-node.status-occupied {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.floor-table-node.status-cleaning {
+  border-color: #0284c7;
+  background: #f0f9ff;
+}
+
+.floor-table-node.status-out_of_service {
+  border-color: #94a3b8;
+  background: #f1f5f9;
+  opacity: 0.75;
+}
+
+.floor-node-num {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.floor-node-meta {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+/* ==========================================================================
+   شارات الحالات الموحدة للمرحلة 7
+   ========================================================================== */
+.p7-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.p7-status-available,
+.p7-status-confirmed,
+.p7-status-paid,
+.p7-status-succeeded,
+.p7-status-completed {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.p7-status-pending,
+.p7-status-waiting,
+.p7-status-reserved,
+.p7-status-partially_paid,
+.p7-status-unpaid {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.p7-status-notified,
+.p7-status-reminded,
+.p7-status-cleaning,
+.p7-status-issued {
+  background: #e0f2fe;
+  color: #075985;
+  border: 1px solid #bae6fd;
+}
+
+.p7-status-seated,
+.p7-status-occupied {
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px solid #ddd6fe;
+}
+
+.p7-status-cancelled,
+.p7-status-no_show,
+.p7-status-expired,
+.p7-status-void,
+.p7-status-voided,
+.p7-status-refunded,
+.p7-status-failed,
+.p7-status-out_of_service {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+/* ==========================================================================
+   التقويم وقائمة الانتظار والفواتير وPDF
+   ========================================================================== */
+.calendar-day-section {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 1rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.calendar-day-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 0.5rem;
+}
+
+.calendar-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.75rem;
+}
+
+.calendar-slot-card {
+  border: 1px solid var(--border-subtle);
+  border-right: 4px solid var(--brand-primary);
+  border-radius: 10px;
+  padding: 0.75rem;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.calendar-slot-card:hover {
+  border-color: var(--brand-primary);
+  background: #f0fdfa;
+}
+
+.queue-position-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--brand-primary);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1rem;
+}
+
+.queue-position-badge.priority {
+  background: #b45309;
+}
+
+.wait-estimate-box {
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  color: #075985;
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.84rem;
+}
+
+.invoice-document-sheet {
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 1.35rem;
+  background: #ffffff;
+}
+
+.invoice-pdf-frame {
+  width: 100%;
+  height: 680px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: #f1f5f9;
+}
+
+.detail-drawer-panel {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 1.15rem;
+  background: #f8fafc;
+  margin-top: 1rem;
+}
+
+.report-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.report-bar-track {
+  width: 100%;
+  height: 10px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.report-bar-fill {
+  height: 100%;
+  background: var(--brand-primary);
+  border-radius: 999px;
+}
+
+@media (max-width: 768px) {
+  .invoice-pdf-frame {
+    height: 460px;
+  }
+}
