@@ -1,0 +1,651 @@
+import { type FormEvent, useEffect, useMemo, useState } from 'react'
+import OrdersSubnav from '../../components/OrdersSubnav'
+import { useAuth } from '../../context/useAuth'
+import { navigateTo } from '../../router/navigation'
+import { ApiError } from '../../services/api'
+import { fetchCustomersApi } from '../../services/authService'
+import { fetchPublicMenuApi } from '../../services/menuService'
+import {
+  createOrderApi,
+  fetchOrderTablesApi,
+  generateOrderIdempotencyKey,
+  validateCartApi,
+} from '../../services/ordersService'
+import type { UserDetail } from '../../types/auth'
+import type { PublicMenuCategory, PublicMenuItem } from '../../types/menu'
+import {
+  type CartValidationResponse,
+  type DiningTable,
+  ORDER_TYPE_LABELS_AR,
+  type OrderType,
+} from '../../types/orders'
+
+interface CartLine {
+  menuItem: PublicMenuItem
+  quantity: number
+  specialInstructions: string
+}
+
+function formatMoney(val: number): string {
+  return `${val.toLocaleString('ar-SY', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })} ل.س`
+}
+
+export default function CreateOrderPosPage() {
+  const { user } = useAuth()
+  const isStaff =
+    user?.role === 'receptionist' ||
+    user?.role === 'manager' ||
+    user?.role === 'owner'
+
+  const [menuItems, setMenuItems] = useState<PublicMenuItem[]>([])
+  const [categories, setCategories] = useState<PublicMenuCategory[]>([])
+  const [tables, setTables] = useState<DiningTable[]>([])
+  const [customers, setCustomers] = useState<UserDetail[]>([])
+
+  const [selectedCategoryId, setSelectedCategoryId] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
+
+  // حالة سلة الطلب (تعديلها لا يخصم المخزون إطلاقاً)
+  const [cartLines, setCartLines] = useState<CartLine[]>([])
+  const [orderType, setOrderType] = useState<OrderType>('dine_in')
+  const [selectedTableId, setSelectedTableId] = useState('')
+  const [selectedCustomerId, setSelectedCustomerId] = useState('')
+  const [discountAmount, setDiscountAmount] = useState('0')
+  const [customerNotes, setCustomerNotes] = useState('')
+  const [idempotencyKey, setIdempotencyKey] = useState(() =>
+    generateOrderIdempotencyKey(),
+  )
+
+  const [validation, setValidation] = useState<CartValidationResponse | null>(
+    null,
+  )
+  const [isValidating, setIsValidating] = useState(false)
+  const [isLoadingMenu, setIsLoadingMenu] = useState(true)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+
+    const loadInitialData = async () => {
+      setIsLoadingMenu(true)
+      try {
+        const [menuRes, tablesRes, custRes] = await Promise.all([
+          fetchPublicMenuApi({ page: 1, pageSize: 100 }),
+          fetchOrderTablesApi(),
+          isStaff ? fetchCustomersApi().catch(() => []) : Promise.resolve([]),
+        ])
+        if (!cancelled) {
+          setMenuItems(menuRes.items)
+          setCategories(menuRes.categories)
+          setTables(tablesRes)
+          setCustomers(custRes)
+          if (tablesRes.length > 0) {
+            setSelectedTableId(tablesRes[0].id)
+          } else {
+            setOrderType('takeaway')
+          }
+          setErrorMsg(null)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setErrorMsg(
+            err instanceof ApiError
+              ? err.message
+              : 'تعذّر تحميل أصناف القائمة والطاولات المتاحة',
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoadingMenu(false)
+        }
+      }
+    }
+
+    void loadInitialData()
+    return () => {
+      cancelled = true
+    }
+  }, [isStaff])
+
+  // التحقق الخادمي الفوري من السلة والأسعار والتوفر دون أي خصم للمخزون
+  useEffect(() => {
+    if (cartLines.length === 0) {
+      return
+    }
+
+    let cancelled = false
+    const timer = setTimeout(() => {
+      const runValidation = async () => {
+        setIsValidating(true)
+        try {
+          const res = await validateCartApi({
+            orderType,
+            tableId: orderType === 'dine_in' ? selectedTableId || null : null,
+            items: cartLines.map((line) => ({
+              menuItemId: line.menuItem.id,
+              quantity: line.quantity,
+              specialInstructions: line.specialInstructions.trim() || null,
+            })),
+          })
+          if (!cancelled) {
+            setValidation(res)
+          }
+        } catch {
+          if (!cancelled) {
+            setValidation(null)
+          }
+        } finally {
+          if (!cancelled) {
+            setIsValidating(false)
+          }
+        }
+      }
+      void runValidation()
+    }, 220)
+
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [cartLines, orderType, selectedTableId])
+
+  const filteredMenuItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return menuItems.filter((item) => {
+      if (selectedCategoryId && item.categoryId !== selectedCategoryId) {
+        return false
+      }
+      if (!q) return true
+      return (
+        item.nameAr.toLowerCase().includes(q) ||
+        (item.nameEn ?? '').toLowerCase().includes(q) ||
+        item.categoryNameAr.toLowerCase().includes(q)
+      )
+    })
+  }, [menuItems, selectedCategoryId, searchQuery])
+
+  const addToCart = (item: PublicMenuItem) => {
+    setErrorMsg(null)
+    setCartLines((prev) => {
+      const existing = prev.find((l) => l.menuItem.id === item.id)
+      if (existing) {
+        return prev.map((l) =>
+          l.menuItem.id === item.id
+            ? { ...l, quantity: Math.min(100, l.quantity + 1) }
+            : l,
+        )
+      }
+      return [...prev, { menuItem: item, quantity: 1, specialInstructions: '' }]
+    })
+  }
+
+  const updateLineQuantity = (menuItemId: string, nextQty: number) => {
+    if (nextQty <= 0) {
+      setCartLines((prev) => prev.filter((l) => l.menuItem.id !== menuItemId))
+      return
+    }
+    setCartLines((prev) =>
+      prev.map((l) =>
+        l.menuItem.id === menuItemId
+          ? { ...l, quantity: Math.min(100, nextQty) }
+          : l,
+      ),
+    )
+  }
+
+  const updateLineNotes = (menuItemId: string, notes: string) => {
+    setCartLines((prev) =>
+      prev.map((l) =>
+        l.menuItem.id === menuItemId ? { ...l, specialInstructions: notes } : l,
+      ),
+    )
+  }
+
+  const clearCart = () => {
+    setCartLines([])
+    setValidation(null)
+    setCustomerNotes('')
+    setDiscountAmount('0')
+    setIdempotencyKey(generateOrderIdempotencyKey())
+    setErrorMsg(null)
+  }
+
+  const activeValidation = cartLines.length === 0 ? null : validation
+
+  const clientSubtotal = cartLines.reduce(
+    (sum, line) => sum + line.menuItem.price * line.quantity,
+    0,
+  )
+  const displaySubtotal = activeValidation
+    ? activeValidation.subtotal
+    : clientSubtotal
+  const parsedDiscount = isStaff ? Math.max(0, Number(discountAmount) || 0) : 0
+  const displayTax = activeValidation ? activeValidation.estimatedTaxAmount : 0
+  const displayGrandTotal = Math.max(
+    0,
+    displaySubtotal - parsedDiscount + displayTax,
+  )
+
+  const handleCreateOrder = async (e: FormEvent) => {
+    e.preventDefault()
+    if (cartLines.length === 0) {
+      setErrorMsg('السلة فارغة؛ أضف صنفاً واحداً على الأقل قبل إرسال الطلب.')
+      return
+    }
+    if (orderType === 'dine_in' && !selectedTableId) {
+      setErrorMsg('يرجى اختيار طاولة صالة نشطة أو تحويل نوع الطلب إلى سفري.')
+      return
+    }
+
+    setIsSubmitting(true)
+    setErrorMsg(null)
+
+    try {
+      const created = await createOrderApi({
+        orderType,
+        tableId: orderType === 'dine_in' ? selectedTableId : null,
+        customerId: isStaff && selectedCustomerId ? selectedCustomerId : null,
+        discountAmount: isStaff && parsedDiscount > 0 ? parsedDiscount : undefined,
+        customerNotes: customerNotes.trim() || null,
+        idempotencyKey,
+        items: cartLines.map((line) => ({
+          menuItemId: line.menuItem.id,
+          quantity: line.quantity,
+          specialInstructions: line.specialInstructions.trim() || null,
+        })),
+      })
+      setIdempotencyKey(generateOrderIdempotencyKey())
+      navigateTo(`/orders/${created.id}`)
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError
+          ? err.message
+          : 'تعذّر إرسال الطلب؛ يرجى مراجعة توفر المكونات والمحاولة مجدداً',
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="workspace-container" dir="rtl">
+      <OrdersSubnav />
+
+      <div className="pos-layout-grid">
+        <section className="surface-card">
+          <div className="surface-header">
+            <div>
+              <h1>إنشاء طلب جديد / نقطة البيع (POS)</h1>
+              <p className="muted-text" style={{ marginBottom: 0 }}>
+                تُجلب الأصناف والأسعار حصراً من قاعدة البيانات، ولا يُخصم أي مخزون عند تعديل السلة؛ يتم حجز المكونات عند اعتماد إنشاء الطلب والخصم الفعلي عند بدء التحضير في المطبخ.
+              </p>
+            </div>
+          </div>
+
+          <div className="filter-toolbar">
+            <input
+              type="search"
+              className="field-input"
+              placeholder="بحث باسم الطبق أو الرمز (SKU)…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          {categories.length > 0 && (
+            <div className="category-tabs" role="tablist" aria-label="فئات الطعام">
+              <button
+                type="button"
+                className={`category-tab ${selectedCategoryId === '' ? 'active' : ''}`}
+                onClick={() => setSelectedCategoryId('')}
+              >
+                الكل ({menuItems.length})
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  className={`category-tab ${selectedCategoryId === cat.id ? 'active' : ''}`}
+                  onClick={() => setSelectedCategoryId(cat.id)}
+                >
+                  {cat.nameAr} ({cat.availableItemsCount})
+                </button>
+              ))}
+            </div>
+          )}
+
+          {isLoadingMenu ? (
+            <p className="muted-text">جارٍ تحميل أصناف القائمة المتاحة…</p>
+          ) : filteredMenuItems.length === 0 ? (
+            <div className="empty-state-box">
+              <h3>لا توجد أصناف متاحة مطابقة للبحث</h3>
+              <p>تحقق من فلاتر البحث أو توفر الأصناف في إدارة القائمة.</p>
+            </div>
+          ) : (
+            <div className="menu-cards-grid">
+              {filteredMenuItems.map((item) => {
+                const inCart = cartLines.find((l) => l.menuItem.id === item.id)
+                return (
+                  <article key={item.id} className="dish-card">
+                    <div className="dish-body">
+                      <div className="dish-title-row">
+                        <div>
+                          <h2 className="dish-title">{item.nameAr}</h2>
+                          <div className="field-hint">
+                            {item.categoryNameAr} • {item.prepTimeMinutes} دقيقة
+                          </div>
+                        </div>
+                        <span className="dish-price">
+                          {formatMoney(item.price)}
+                        </span>
+                      </div>
+
+                      {item.descriptionAr && (
+                        <p className="dish-desc">{item.descriptionAr}</p>
+                      )}
+
+                      {item.allergens.length > 0 && (
+                        <div className="tag-list">
+                          {item.allergens.map((alg) => (
+                            <span key={alg} className="allergen-chip">
+                              حساسية: {alg}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          marginTop: 'auto',
+                          paddingTop: '0.5rem',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => addToCart(item)}
+                        >
+                          {inCart
+                            ? `+ إضافة أخرى (في السلة: ${inCart.quantity})`
+                            : '+ إضافة إلى السلة'}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </section>
+
+        <aside className="surface-card cart-sticky-panel">
+          <div className="surface-header">
+            <h2 style={{ margin: 0 }}>
+              سلة الطلب ({cartLines.reduce((s, l) => s + l.quantity, 0)})
+            </h2>
+            {cartLines.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger-outline"
+                onClick={clearCart}
+                disabled={isSubmitting}
+              >
+                تفريغ السلة
+              </button>
+            )}
+          </div>
+
+          {errorMsg && (
+            <div className="alert-banner alert-error" role="alert">
+              {errorMsg}
+            </div>
+          )}
+
+          {activeValidation && activeValidation.blockingIssues.length > 0 && (
+            <div className="alert-banner alert-error" role="alert">
+              <strong>عوائق تحقق فوري من المخزون أو التوفر:</strong>
+              <ul style={{ margin: '0.35rem 0 0', paddingInlineStart: '1.2rem' }}>
+                {activeValidation.blockingIssues.map((issue) => (
+                  <li key={issue}>{issue}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {activeValidation && activeValidation.recipeWarnings.length > 0 && (
+            <div className="alert-banner alert-warning">
+              {activeValidation.recipeWarnings.join(' — ')}
+            </div>
+          )}
+
+          <form
+            className="form-stack"
+            onSubmit={(e) => void handleCreateOrder(e)}
+          >
+            <div className="form-grid-2">
+              <div className="field-group">
+                <label htmlFor="pos-order-type">نوع الطلب *</label>
+                <select
+                  id="pos-order-type"
+                  className="field-select"
+                  value={orderType}
+                  onChange={(e) => setOrderType(e.target.value as OrderType)}
+                >
+                  <option value="dine_in">{ORDER_TYPE_LABELS_AR.dine_in}</option>
+                  <option value="takeaway">
+                    {ORDER_TYPE_LABELS_AR.takeaway}
+                  </option>
+                </select>
+              </div>
+
+              {orderType === 'dine_in' && (
+                <div className="field-group">
+                  <label htmlFor="pos-table">الطاولة *</label>
+                  <select
+                    id="pos-table"
+                    className="field-select"
+                    value={selectedTableId}
+                    onChange={(e) => setSelectedTableId(e.target.value)}
+                    required
+                  >
+                    <option value="">— اختر طاولة —</option>
+                    {tables.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.label} (سعة {t.capacity} —{' '}
+                        {t.zone === 'outdoor' ? 'خارجي' : 'داخلي'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            {isStaff && (
+              <div className="form-grid-2">
+                <div className="field-group">
+                  <label htmlFor="pos-customer">ربط بزبون (اختياري)</label>
+                  <select
+                    id="pos-customer"
+                    className="field-select"
+                    value={selectedCustomerId}
+                    onChange={(e) => setSelectedCustomerId(e.target.value)}
+                  >
+                    <option value="">زبون مباشر / بدون حساب</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.fullName} ({c.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="pos-discount">خصم مالي (ل.س)</label>
+                  <input
+                    id="pos-discount"
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    className="field-input ltr-input"
+                    value={discountAmount}
+                    onChange={(e) => setDiscountAmount(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+
+            {cartLines.length === 0 ? (
+              <div className="empty-state-box" style={{ padding: '1.5rem 1rem' }}>
+                <h3>السلة فارغة حالياً</h3>
+                <p style={{ marginBottom: 0 }}>
+                  اختر الأصناف من القائمة المجاورة لإضافتها إلى الطلب.
+                </p>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                {cartLines.map((line) => {
+                  const validatedLine = activeValidation?.items.find(
+                    (i) => i.menuItemId === line.menuItem.id,
+                  )
+                  const hasIssue =
+                    validatedLine !== undefined && !validatedLine.canFulfillStock
+                  return (
+                    <div
+                      key={line.menuItem.id}
+                      className={`cart-line-card ${hasIssue ? 'has-shortage' : ''}`}
+                    >
+                      <div className="cart-line-header">
+                        <div>
+                          <strong>{line.menuItem.nameAr}</strong>
+                          <div className="field-hint">
+                            {formatMoney(
+                              validatedLine?.unitPrice ?? line.menuItem.price,
+                            )}
+                            {validatedLine
+                              ? ` • ${validatedLine.stationLabelAr}`
+                              : ''}
+                          </div>
+                        </div>
+                        <div className="qty-stepper">
+                          <button
+                            type="button"
+                            aria-label="إنقاص الكمية"
+                            onClick={() =>
+                              updateLineQuantity(
+                                line.menuItem.id,
+                                line.quantity - 1,
+                              )
+                            }
+                          >
+                            −
+                          </button>
+                          <strong>{line.quantity}</strong>
+                          <button
+                            type="button"
+                            aria-label="زيادة الكمية"
+                            onClick={() =>
+                              updateLineQuantity(
+                                line.menuItem.id,
+                                line.quantity + 1,
+                              )
+                            }
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        className="field-input"
+                        placeholder="ملاحظة خاصة للصنف (مثل: بدون بصل / قليل الملح)…"
+                        value={line.specialInstructions}
+                        onChange={(e) =>
+                          updateLineNotes(line.menuItem.id, e.target.value)
+                        }
+                      />
+
+                      {validatedLine?.shortageReason && (
+                        <div
+                          className="field-hint"
+                          style={{ color: 'var(--danger)', fontWeight: 700 }}
+                        >
+                          {validatedLine.shortageReason}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            <div className="field-group">
+              <label htmlFor="pos-notes">ملاحظات عامة للطلب</label>
+              <textarea
+                id="pos-notes"
+                rows={2}
+                className="field-textarea"
+                placeholder="مثال: تقديم الأطباق معاً أو تعليمات تغليف…"
+                value={customerNotes}
+                onChange={(e) => setCustomerNotes(e.target.value)}
+              />
+            </div>
+
+            {cartLines.length > 0 && (
+              <div className="order-totals-box">
+                <div className="order-totals-row">
+                  <span>المجموع الفرعي (سعر الخادم)</span>
+                  <strong>{formatMoney(displaySubtotal)}</strong>
+                </div>
+                {parsedDiscount > 0 && (
+                  <div className="order-totals-row">
+                    <span>الخصم</span>
+                    <span>− {formatMoney(parsedDiscount)}</span>
+                  </div>
+                )}
+                {displayTax > 0 && (
+                  <div className="order-totals-row">
+                    <span>الضريبة ({activeValidation?.taxRatePct ?? 0}%)</span>
+                    <span>{formatMoney(displayTax)}</span>
+                  </div>
+                )}
+                <div className="order-totals-row grand-total">
+                  <span>الإجمالي التقديري</span>
+                  <span>{formatMoney(displayGrandTotal)}</span>
+                </div>
+                {activeValidation && (
+                  <div className="field-hint">
+                    زمن التحضير المتوقع:{' '}
+                    <strong>{activeValidation.estimatedPrepMinutes} دقيقة</strong>
+                    {isValidating ? ' (جارٍ إعادة الفحص…)' : ''}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={
+                isSubmitting ||
+                cartLines.length === 0 ||
+                (activeValidation !== null && !activeValidation.valid)
+              }
+            >
+              {isSubmitting
+                ? 'جارٍ إرسال الطلب وحجز المكونات ذرياً…'
+                : 'تأكيد وإرسال الطلب إلى النظام'}
+            </button>
+          </form>
+        </aside>
+      </div>
+    </div>
+  )
+}

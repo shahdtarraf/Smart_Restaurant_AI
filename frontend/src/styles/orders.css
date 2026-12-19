@@ -1,0 +1,352 @@
+/* تنسيقات المرحلة 6 — إدارة الطلبات، سلة التسوق POS، وشاشة المطبخ الحية KDS (Responsive RTL) */
+
+.pos-layout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.cart-sticky-panel {
+  position: sticky;
+  top: 5rem;
+}
+
+.cart-line-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 0.75rem 0.85rem;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.cart-line-card.has-shortage {
+  border-color: var(--danger);
+  background: #fff5f5;
+}
+
+.cart-line-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.qty-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.qty-stepper button {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: #ffffff;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.qty-stepper button:hover {
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+}
+
+.order-totals-box {
+  border-top: 1px dashed var(--border-subtle);
+  padding-top: 0.85rem;
+  margin-top: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.92rem;
+}
+
+.order-totals-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.order-totals-row.grand-total {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--brand-primary);
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* شارات حالات الطلب والـ SLA */
+.order-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.order-status-pending {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.order-status-confirmed {
+  background: #e0f2fe;
+  color: #075985;
+  border: 1px solid #bae6fd;
+}
+
+.order-status-preparing {
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px solid #ddd6fe;
+}
+
+.order-status-ready {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.order-status-served {
+  background: #ccfbf1;
+  color: #115e59;
+  border: 1px solid #99f6e4;
+}
+
+.order-status-completed {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.order-status-cancelled {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.sla-pill-on_time {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.sla-pill-warning {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.sla-pill-delayed {
+  background: #fee2e2;
+  color: #991b1b;
+  font-weight: 800;
+}
+
+/* خط سير مراحل الطلب */
+.order-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.order-step-item {
+  flex: 1 1 115px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 0.55rem 0.7rem;
+  background: #f8fafc;
+  font-size: 0.82rem;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.order-step-item.done {
+  background: #f0fdfa;
+  border-color: var(--brand-primary);
+  color: var(--brand-primary);
+  font-weight: 700;
+}
+
+.order-step-item.current {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+/* شاشة المطبخ الحية (KDS) */
+.kds-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.kds-live-connected {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.kds-live-reconnecting {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde047;
+}
+
+.kds-live-polling_fallback {
+  background: #e0f2fe;
+  color: #075985;
+  border: 1px solid #7dd3fc;
+}
+
+.kds-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+  display: inline-block;
+}
+
+.kds-tickets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.kds-ticket {
+  background: var(--bg-surface);
+  border: 2px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+}
+
+.kds-ticket.ticket-pending {
+  border-top: 5px solid #d97706;
+}
+
+.kds-ticket.ticket-confirmed {
+  border-top: 5px solid #0284c7;
+}
+
+.kds-ticket.ticket-preparing {
+  border-top: 5px solid #7c3aed;
+}
+
+.kds-ticket.ticket-ready {
+  border-top: 5px solid #16a34a;
+}
+
+.kds-ticket.ticket-delayed {
+  border-color: #dc2626;
+  background: #fffafa;
+}
+
+.kds-ticket-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.kds-order-num {
+  font-size: 1.15rem;
+  font-weight: 800;
+  margin: 0;
+  letter-spacing: 0.02em;
+}
+
+.kds-timer-box {
+  text-align: left;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.kds-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.65rem 0;
+}
+
+.kds-item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.kds-item-row.item-done {
+  background: #f0fdf4;
+  opacity: 0.85;
+}
+
+.kds-item-qty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--brand-primary);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.kds-note-banner {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  border-radius: 8px;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.kds-ticket-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.kds-ticket-actions .btn {
+  flex: 1 1 auto;
+}
+
+@media (max-width: 960px) {
+  .pos-layout-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cart-sticky-panel {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .kds-tickets-grid {
+    grid-template-columns: 1fr;
+  }
+}

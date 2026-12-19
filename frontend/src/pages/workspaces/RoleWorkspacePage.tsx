@@ -112,18 +112,37 @@ export default function RoleWorkspacePage({
             </ul>
             <div className="form-actions" style={{ marginTop: '1rem' }}>
               {accessData.verifiedRole === 'customer' && (
-                <AppLink to="/menu" className="btn btn-primary">
-                  تصفح قائمة الطعام المتاحة
-                </AppLink>
+                <>
+                  <AppLink to="/orders/new" className="btn btn-primary">
+                    إنشاء طلب جديد / السلة
+                  </AppLink>
+                  <AppLink to="/orders" className="btn btn-outline">
+                    طلباتي ومتابعة التحضير
+                  </AppLink>
+                  <AppLink to="/menu" className="btn btn-outline">
+                    تصفح قائمة الطعام المتاحة
+                  </AppLink>
+                </>
               )}
               {accessData.verifiedRole === 'receptionist' && (
-                <AppLink to="/menu/items" className="btn btn-primary">
-                  فتح سجل الأصناف المتاحة
-                </AppLink>
+                <>
+                  <AppLink to="/orders/new" className="btn btn-primary">
+                    نقطة البيع وإنشاء طلب (POS)
+                  </AppLink>
+                  <AppLink to="/orders" className="btn btn-outline">
+                    إدارة ومتابعة الطلبات
+                  </AppLink>
+                  <AppLink to="/menu/items" className="btn btn-outline">
+                    فتح سجل الأصناف المتاحة
+                  </AppLink>
+                </>
               )}
               {accessData.verifiedRole === 'kitchen_staff' && (
                 <>
-                  <AppLink to="/inventory/stock" className="btn btn-primary">
+                  <AppLink to="/kds" className="btn btn-primary">
+                    فتح شاشة المطبخ الحية (KDS)
+                  </AppLink>
+                  <AppLink to="/inventory/stock" className="btn btn-outline">
                     التوفر التشغيلي للمخزون وبلاغات النقص
                   </AppLink>
                   <AppLink to="/menu/items" className="btn btn-outline">
@@ -144,7 +163,13 @@ export default function RoleWorkspacePage({
               {(accessData.verifiedRole === 'manager' ||
                 accessData.verifiedRole === 'owner') && (
                 <>
-                  <AppLink to="/inventory" className="btn btn-primary">
+                  <AppLink to="/orders" className="btn btn-primary">
+                    إدارة الطلبات ونقطة البيع
+                  </AppLink>
+                  <AppLink to="/kds" className="btn btn-outline">
+                    شاشة المطبخ الحية (KDS)
+                  </AppLink>
+                  <AppLink to="/inventory" className="btn btn-outline">
                     لوحة إدارة المخزون والمستودع
                   </AppLink>
                   <AppLink to="/menu/manage" className="btn btn-outline">

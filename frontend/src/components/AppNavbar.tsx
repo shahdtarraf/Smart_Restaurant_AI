@@ -21,14 +21,29 @@ const PROTECTED_NAV_ITEMS: NavItem[] = [
     roles: ['customer'],
   },
   {
+    to: '/orders/new',
+    label: 'طلب جديد / السلة',
+    roles: ['customer', 'receptionist'],
+  },
+  {
+    to: '/orders',
+    label: 'الطلبات',
+    roles: ['customer', 'receptionist', 'manager', 'owner'],
+  },
+  {
+    to: '/kds',
+    label: 'شاشة المطبخ (KDS)',
+    roles: ['kitchen_staff', 'manager', 'owner'],
+  },
+  {
     to: '/workspace/reception',
     label: 'الاستقبال والصالة',
     roles: ['receptionist', 'manager', 'owner'],
   },
   {
     to: '/workspace/kitchen',
-    label: 'شاشة المطبخ',
-    roles: ['kitchen_staff', 'manager', 'owner'],
+    label: 'مساحة المطبخ',
+    roles: ['kitchen_staff'],
   },
   {
     to: '/inventory/stock',
@@ -106,7 +121,10 @@ export default function AppNavbar() {
                   className={`nav-link ${
                     pathname === item.to ||
                     (item.to === '/inventory' &&
-                      pathname.startsWith('/inventory'))
+                      pathname.startsWith('/inventory')) ||
+                    (item.to === '/orders' &&
+                      pathname.startsWith('/orders') &&
+                      pathname !== '/orders/new')
                       ? 'active'
                       : ''
                   }`}

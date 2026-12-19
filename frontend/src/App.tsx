@@ -15,6 +15,7 @@ import { navigateTo, useLocationPath } from './router/navigation'
 import './styles/auth.css'
 import './styles/menu.css'
 import './styles/inventory.css'
+import './styles/orders.css'
 import { ROLE_HOME_PATH } from './types/auth'
 
 const PublicMenuPage = lazy(() => import('./pages/menu/PublicMenuPage'))
@@ -59,6 +60,15 @@ const InventoryReportsPage = lazy(
 )
 const UsersManagementPage = lazy(
   () => import('./pages/workspaces/UsersManagementPage'),
+)
+const CreateOrderPosPage = lazy(
+  () => import('./pages/orders/CreateOrderPosPage'),
+)
+const OrdersListPage = lazy(() => import('./pages/orders/OrdersListPage'))
+const OrderDetailPage = lazy(() => import('./pages/orders/OrderDetailPage'))
+const OrderHistoryPage = lazy(() => import('./pages/orders/OrderHistoryPage'))
+const KitchenDisplayPage = lazy(
+  () => import('./pages/orders/KitchenDisplayPage'),
 )
 
 function HomeRedirect() {
@@ -128,6 +138,24 @@ function AppRoutes() {
           key={decodedSupplier}
           supplierName={decodedSupplier}
         />
+      </ProtectedRoute>
+    )
+  }
+
+  const orderDetailMatch = /^\/orders\/([0-9a-fA-F-]{36})$/.exec(pathname)
+  if (orderDetailMatch) {
+    const targetOrderId = orderDetailMatch[1]
+    return (
+      <ProtectedRoute
+        allowedRoles={[
+          'customer',
+          'receptionist',
+          'kitchen_staff',
+          'manager',
+          'owner',
+        ]}
+      >
+        <OrderDetailPage key={targetOrderId} orderId={targetOrderId} />
       </ProtectedRoute>
     )
   }
@@ -237,6 +265,48 @@ function AppRoutes() {
           allowedRoles={['inventory_officer', 'manager', 'owner']}
         >
           <InventoryReportsPage />
+        </ProtectedRoute>
+      )
+    case '/orders':
+      return (
+        <ProtectedRoute
+          allowedRoles={[
+            'customer',
+            'receptionist',
+            'kitchen_staff',
+            'manager',
+            'owner',
+          ]}
+        >
+          <OrdersListPage />
+        </ProtectedRoute>
+      )
+    case '/orders/new':
+      return (
+        <ProtectedRoute
+          allowedRoles={['customer', 'receptionist', 'manager', 'owner']}
+        >
+          <CreateOrderPosPage />
+        </ProtectedRoute>
+      )
+    case '/orders/history':
+      return (
+        <ProtectedRoute
+          allowedRoles={[
+            'customer',
+            'receptionist',
+            'kitchen_staff',
+            'manager',
+            'owner',
+          ]}
+        >
+          <OrderHistoryPage />
+        </ProtectedRoute>
+      )
+    case '/kds':
+      return (
+        <ProtectedRoute allowedRoles={['kitchen_staff', 'manager', 'owner']}>
+          <KitchenDisplayPage />
         </ProtectedRoute>
       )
     case '/login':

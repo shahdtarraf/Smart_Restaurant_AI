@@ -18,6 +18,11 @@ export interface AppConfig {
   };
   n8n: { baseUrl: string; webhookSecret: string | null };
   gemini: { apiKey: string | null };
+  orders: {
+    defaultTaxRatePct: number;
+    kdsWarningThresholdPct: number;
+    kdsCriticalDelayMinutes: number;
+  };
 }
 
 const emptyToNull = (value: string | undefined): string | null =>
@@ -54,4 +59,11 @@ export default (): AppConfig => ({
     webhookSecret: emptyToNull(process.env.N8N_WEBHOOK_SECRET),
   },
   gemini: { apiKey: emptyToNull(process.env.GEMINI_API_KEY) },
+  orders: {
+    defaultTaxRatePct: Number(process.env.ORDER_TAX_RATE_PCT ?? 0),
+    kdsWarningThresholdPct: Number(process.env.KDS_WARNING_THRESHOLD_PCT ?? 80),
+    kdsCriticalDelayMinutes: Number(
+      process.env.KDS_CRITICAL_DELAY_MINUTES ?? 5,
+    ),
+  },
 });

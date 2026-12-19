@@ -53,4 +53,8 @@ export const envValidationSchema = Joi.object({
   N8N_WEBHOOK_SECRET: Joi.string().optional().allow(''),
 
   GEMINI_API_KEY: Joi.string().optional().allow(''),
+
+  ORDER_TAX_RATE_PCT: Joi.number().min(0).max(50).default(0),
+  KDS_WARNING_THRESHOLD_PCT: Joi.number().min(50).max(100).default(80),
+  KDS_CRITICAL_DELAY_MINUTES: Joi.number().min(1).max(120).default(5),
 }).unknown(true);

@@ -1,4 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useAuth } from '../../context/useAuth'
+import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import {
   fetchPublicMenuApi,
@@ -7,6 +9,12 @@ import {
 import type { PublicMenuCatalog, PublicMenuItem } from '../../types/menu'
 
 export default function PublicMenuPage() {
+  const { user } = useAuth()
+  const canOrder =
+    user?.role === 'customer' ||
+    user?.role === 'receptionist' ||
+    user?.role === 'manager' ||
+    user?.role === 'owner'
   const [catalog, setCatalog] = useState<PublicMenuCatalog | null>(null)
   const [searchInput, setSearchInput] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
@@ -99,11 +107,18 @@ export default function PublicMenuPage() {
               تُعرض هنا الأصناف المتاحة والنشطة حصراً مع زمن التحضير ومسببات الحساسية.
             </p>
           </div>
-          {catalog && (
-            <span className="role-pill pill-brand">
-              {catalog.total} صنف متاح
-            </span>
-          )}
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            {catalog && (
+              <span className="role-pill pill-brand">
+                {catalog.total} صنف متاح
+              </span>
+            )}
+            {canOrder && (
+              <AppLink to="/orders/new" className="btn btn-sm btn-primary">
+                اطلب الآن / افتح السلة
+              </AppLink>
+            )}
+          </div>
         </div>
 
         <form className="filter-toolbar" onSubmit={handleSearchSubmit}>
