@@ -7,7 +7,7 @@ import type { AppConfig } from './config/configuration.js';
 export const API_PREFIX = 'api/v1';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   const config = app.get<ConfigService<AppConfig, true>>(ConfigService);
 
   app.setGlobalPrefix(API_PREFIX);

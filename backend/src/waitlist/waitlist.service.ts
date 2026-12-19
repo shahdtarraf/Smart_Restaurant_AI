@@ -6,11 +6,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
+import { AutomationService } from '../automation/automation.service.js';
 import {
   OperationsRealtimePublisher,
   TABLES_REALTIME_CHANNEL,
 } from '../common/operations-realtime.service.js';
 import type { AppConfig } from '../config/configuration.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import {
   WAITLIST_REPOSITORY,
   type WaitlistRepository,
@@ -41,6 +43,10 @@ export class WaitlistService {
     private readonly realtime: OperationsRealtimePublisher,
     @Optional()
     private readonly configService?: ConfigService<AppConfig, true>,
+    @Optional()
+    private readonly notifications?: NotificationsService,
+    @Optional()
+    private readonly automation?: AutomationService,
   ) {}
 
   private getConfig() {
@@ -158,6 +164,35 @@ export class WaitlistService {
         ? [TABLES_REALTIME_CHANNEL]
         : undefined,
     });
+    if (this.notifications && updated.customerId) {
+      const notifSvc = this.notifications;
+      const targetUserId = updated.customerId;
+      void notifSvc.notifySafely(() =>
+        notifSvc.createNotification({
+          userId: targetUserId,
+          type: 'waitlist_alert',
+          titleAr: 'دورك في قائمة الانتظار أصبح جاهزاً',
+          messageAr: `تم استدعاؤك في قائمة الانتظار${updated.assignedTableLabel ? ` وتخصيص ${updated.assignedTableLabel}` : ''} لعدد ${updated.partySize} ضيوف.`,
+          priority: 'high',
+          actionUrl: '/waitlist',
+          relatedEntityType: 'waitlist',
+          relatedEntityId: updated.id,
+          domainEvent: 'waitlist.promoted',
+          dedupKey: `waitlist-promoted:${updated.id}`,
+        }),
+      );
+    }
+    this.automation?.emitDomainEventSafely({
+      eventType: 'waitlist.promoted',
+      entityType: 'waitlist',
+      entityId: updated.id,
+      triggeredBy: actor.id,
+      payload: {
+        customerId: updated.customerId,
+        partySize: updated.partySize,
+        tableLabel: updated.assignedTableLabel,
+      },
+    });
     return updated;
   }
 
@@ -181,6 +216,17 @@ export class WaitlistService {
       status: updated.effectiveStatus,
       customerId: updated.customerId,
       extraChannels: [TABLES_REALTIME_CHANNEL],
+    });
+    this.automation?.emitDomainEventSafely({
+      eventType: 'waitlist.promoted',
+      entityType: 'waitlist',
+      entityId: updated.id,
+      triggeredBy: actor.id,
+      payload: {
+        customerId: updated.customerId,
+        partySize: updated.partySize,
+        tableLabel: updated.assignedTableLabel,
+      },
     });
     return updated;
   }

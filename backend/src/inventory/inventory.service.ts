@@ -1,5 +1,7 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
+import { AutomationService } from '../automation/automation.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import {
   INVENTORY_REPOSITORY,
   type InventoryRepository,
@@ -44,7 +46,62 @@ export class InventoryService {
   constructor(
     @Inject(INVENTORY_REPOSITORY)
     private readonly inventoryRepo: InventoryRepository,
+    @Optional()
+    private readonly notifications?: NotificationsService,
+    @Optional()
+    private readonly automation?: AutomationService,
   ) {}
+
+  private notifyAndEmitIfLowStock(
+    actor: AuthenticatedUser,
+    stock: InventoryStockItemDto,
+  ): void {
+    if (
+      stock.stockStatus !== 'low' &&
+      stock.stockStatus !== 'critical' &&
+      stock.stockStatus !== 'out_of_stock'
+    ) {
+      return;
+    }
+
+    const isOut = stock.stockStatus === 'out_of_stock';
+    const eventType = isOut ? 'inventory.out_of_stock' : 'inventory.low_stock';
+
+    if (this.notifications) {
+      const notifSvc = this.notifications;
+      void notifSvc.notifySafely(() =>
+        notifSvc.dispatchToRoles({
+          roles: ['inventory_officer', 'manager', 'owner'],
+          type: isOut ? 'stockout_alert' : 'low_stock_alert',
+          titleAr: isOut
+            ? `نفاد مكون من المخزون: ${stock.nameAr}`
+            : `انخفاض مخزون مكون: ${stock.nameAr}`,
+          messageAr: `الكمية المتاحة حالياً (${stock.availableQty} ${stock.unit}) أقل من الحد الأدنى (${stock.minThreshold} ${stock.unit}).`,
+          priority: isOut ? 'urgent' : 'high',
+          actionUrl: `/inventory/stock/${stock.ingredientId}`,
+          relatedEntityType: 'ingredient',
+          relatedEntityId: stock.ingredientId,
+          domainEvent: eventType,
+          dedupKey: `low-stock:${stock.ingredientId}:${stock.stockStatus}`,
+          dedupWindowMinutes: 30,
+        }),
+      );
+    }
+
+    this.automation?.emitDomainEventSafely({
+      eventType,
+      entityType: 'ingredient',
+      entityId: stock.ingredientId,
+      triggeredBy: actor.id,
+      payload: {
+        ingredientNameAr: stock.nameAr,
+        availableQty: stock.availableQty,
+        minThreshold: stock.minThreshold,
+        unit: stock.unit,
+        stockStatus: stock.stockStatus,
+      },
+    });
+  }
 
   private redactStockForActor(
     actor: AuthenticatedUser,
@@ -140,7 +197,7 @@ export class InventoryService {
         ? `صرف إلى (${dto.destinationStation.trim()}): `
         : '';
 
-    return this.inventoryRepo.executeAtomicStockMovement({
+    const result = await this.inventoryRepo.executeAtomicStockMovement({
       actorId: actor.id,
       ingredientId: dto.ingredientId,
       txType: 'adjustment',
@@ -152,6 +209,8 @@ export class InventoryService {
       reason: `${stationPrefix}${dto.reason.trim()}`,
       idempotencyKey: dto.idempotencyKey,
     });
+    this.notifyAndEmitIfLowStock(actor, result.stock);
+    return result;
   }
 
   async recordWasteOrDamage(
@@ -161,7 +220,7 @@ export class InventoryService {
     const prefix =
       dto.classification === 'damage' ? 'تلف مواد مخزنية: ' : 'هدر تشغيلي: ';
 
-    return this.inventoryRepo.executeAtomicStockMovement({
+    const result = await this.inventoryRepo.executeAtomicStockMovement({
       actorId: actor.id,
       ingredientId: dto.ingredientId,
       txType: 'waste',
@@ -173,13 +232,15 @@ export class InventoryService {
       reason: `${prefix}${dto.reason.trim()}`,
       idempotencyKey: dto.idempotencyKey,
     });
+    this.notifyAndEmitIfLowStock(actor, result.stock);
+    return result;
   }
 
   async adjustStockManually(
     actor: AuthenticatedUser,
     dto: ManualAdjustmentDto,
   ): Promise<{ stock: InventoryStockItemDto; movement: InventoryMovementDto }> {
-    return this.inventoryRepo.executeAtomicStockMovement({
+    const result = await this.inventoryRepo.executeAtomicStockMovement({
       actorId: actor.id,
       ingredientId: dto.ingredientId,
       txType: 'adjustment',
@@ -191,13 +252,15 @@ export class InventoryService {
       reason: dto.reason.trim(),
       idempotencyKey: dto.idempotencyKey,
     });
+    this.notifyAndEmitIfLowStock(actor, result.stock);
+    return result;
   }
 
   async reconcilePhysicalCount(
     actor: AuthenticatedUser,
     dto: PhysicalCountDto,
   ): Promise<PhysicalCountReconciliationResultDto> {
-    return this.inventoryRepo.reconcilePhysicalCountAtomic({
+    const result = await this.inventoryRepo.reconcilePhysicalCountAtomic({
       actorId: actor.id,
       ingredientId: dto.ingredientId,
       countedQty: dto.countedQty,
@@ -208,6 +271,8 @@ export class InventoryService {
           : 'جرد فعلي للمستودع ومطابقة الرصيد',
       idempotencyKey: dto.idempotencyKey,
     });
+    this.notifyAndEmitIfLowStock(actor, result.stock);
+    return result;
   }
 
   async updateThresholds(

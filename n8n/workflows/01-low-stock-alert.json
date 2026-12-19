@@ -1,0 +1,62 @@
+{
+  "name": "01 - Low Stock & Out of Stock Alert (Smart Restaurant AI)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smart-restaurant/low-stock",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-low-stock",
+      "name": "Receive Low Stock Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nif (!secret) { throw new Error('N8N_WEBHOOK_SECRET is not configured'); }\nconst headers = $input.first().json.headers || {};\nconst body = $input.first().json.body || {};\nconst ts = headers['x-n8n-timestamp'];\nconst sig = headers['x-n8n-signature'];\nif (!ts || !sig) { throw new Error('Missing HMAC headers'); }\nconst age = Math.floor(Date.now() / 1000) - Number(ts);\nif (Math.abs(age) > 300) { throw new Error('Expired webhook timestamp'); }\nconst rawBody = JSON.stringify(body);\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`).digest('hex');\nif (sig !== expected) { throw new Error('Invalid HMAC signature'); }\nconst isOut = body.eventType === 'inventory.out_of_stock';\nconst data = body.data || {};\nconst notifyBody = {\n  idempotencyKey: `wf01:${body.eventId || body.idempotencyKey}`,\n  workflowName: '01_low_stock_alert',\n  n8nExecutionId: $execution.id,\n  roles: ['inventory_officer', 'manager', 'owner'],\n  type: isOut ? 'stockout_alert' : 'low_stock_alert',\n  priority: isOut ? 'urgent' : 'high',\n  titleAr: isOut ? `نفاد مكون: ${data.ingredientNameAr || 'مكون'}` : `انخفاض مخزون: ${data.ingredientNameAr || 'مكون'}`,\n  messageAr: `الكمية المتاحة (${data.availableQty ?? 0} ${data.unit || ''}) أقل من الحد الأدنى (${data.minThreshold ?? 0}). يرجى المراجعة والطلب.`,\n  actionUrl: `/inventory/stock/${body.entityId}`,\n  relatedEntityType: 'ingredient',\n  relatedEntityId: body.entityId,\n  dedupKey: `n8n-low-stock:${body.entityId}:${body.eventType}`,\n  dedupWindowMinutes: 60\n};\nconst outTs = String(Math.floor(Date.now() / 1000));\nconst outRaw = JSON.stringify(notifyBody);\nconst outSig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${outTs}.${outRaw}`).digest('hex');\nreturn [{ json: { notifyBody, outTs, outSig, eventId: body.eventId } }];"
+      },
+      "id": "code-verify-and-sign",
+      "name": "Verify HMAC & Prepare Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_INTERNAL_URL}}/api/v1/internal/n8n/actions/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "x-n8n-timestamp", "value": "={{$json.outTs}}" },
+            { "name": "x-n8n-signature", "value": "={{$json.outSig}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json.notifyBody}}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "http-dispatch-notify",
+      "name": "Dispatch In-App Notification via Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 300]
+    }
+  ],
+  "connections": {
+    "Receive Low Stock Event": {
+      "main": [[{ "node": "Verify HMAC & Prepare Notification", "type": "main", "index": 0 }]]
+    },
+    "Verify HMAC & Prepare Notification": {
+      "main": [[{ "node": "Dispatch In-App Notification via Backend", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Damascus" },
+  "tags": [{ "name": "smart-restaurant-ai" }, { "name": "inventory" }]
+}

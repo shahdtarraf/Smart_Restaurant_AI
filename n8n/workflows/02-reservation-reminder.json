@@ -1,0 +1,88 @@
+{
+  "name": "02 - Upcoming Reservation Reminder (Smart Restaurant AI)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 15 }]
+        }
+      },
+      "id": "schedule-reservation-reminder",
+      "name": "Every 15 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nif (!secret) { throw new Error('N8N_WEBHOOK_SECRET is not configured'); }\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.`).digest('hex');\nreturn [{ json: { ts, sig } }];"
+      },
+      "id": "code-sign-query",
+      "name": "Sign Query Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.BACKEND_INTERNAL_URL}}/api/v1/internal/n8n/queries/due-reservation-reminders?windowMinutes=60",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-n8n-timestamp", "value": "={{$json.ts}}" },
+            { "name": "x-n8n-signature", "value": "={{$json.sig}}" }
+          ]
+        },
+        "options": { "timeout": 8000 }
+      },
+      "id": "http-fetch-due",
+      "name": "Fetch Due Reservations",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nconst items = $input.all().map((i) => i.json).flat();\nconst results = [];\nfor (const resv of items) {\n  if (!resv || !resv.reservationId) continue;\n  const body = {\n    idempotencyKey: `wf02:reminder:${resv.reservationId}`,\n    reservationId: resv.reservationId,\n    workflowName: '02_reservation_reminder',\n    n8nExecutionId: $execution.id,\n    notifyInApp: Boolean(resv.eligibleForInAppReminder)\n  };\n  const ts = String(Math.floor(Date.now() / 1000));\n  const raw = JSON.stringify(body);\n  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');\n  results.push({ json: { body, ts, sig } });\n}\nreturn results;"
+      },
+      "id": "code-prepare-reminders",
+      "name": "Sign Reminder Actions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_INTERNAL_URL}}/api/v1/internal/n8n/actions/mark-reservation-reminded",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "x-n8n-timestamp", "value": "={{$json.ts}}" },
+            { "name": "x-n8n-signature", "value": "={{$json.sig}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json.body}}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "http-mark-reminded",
+      "name": "Mark Reminded & Notify via Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 300]
+    }
+  ],
+  "connections": {
+    "Every 15 Minutes": { "main": [[{ "node": "Sign Query Request", "type": "main", "index": 0 }]] },
+    "Sign Query Request": { "main": [[{ "node": "Fetch Due Reservations", "type": "main", "index": 0 }]] },
+    "Fetch Due Reservations": { "main": [[{ "node": "Sign Reminder Actions", "type": "main", "index": 0 }]] },
+    "Sign Reminder Actions": { "main": [[{ "node": "Mark Reminded & Notify via Backend", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Damascus" },
+  "tags": [{ "name": "smart-restaurant-ai" }, { "name": "reservations" }]
+}

@@ -1,0 +1,88 @@
+{
+  "name": "03 - Delayed Order SLA Alert (Smart Restaurant AI)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 5 }]
+        }
+      },
+      "id": "schedule-delayed-orders",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nif (!secret) { throw new Error('N8N_WEBHOOK_SECRET is not configured'); }\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.`).digest('hex');\nreturn [{ json: { ts, sig } }];"
+      },
+      "id": "code-sign-sla-query",
+      "name": "Sign SLA Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.BACKEND_INTERNAL_URL}}/api/v1/internal/n8n/queries/delayed-orders",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-n8n-timestamp", "value": "={{$json.ts}}" },
+            { "name": "x-n8n-signature", "value": "={{$json.sig}}" }
+          ]
+        },
+        "options": { "timeout": 8000 }
+      },
+      "id": "http-fetch-delayed",
+      "name": "Fetch Delayed Orders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nconst items = $input.all().map((i) => i.json).flat();\nconst bucket15m = Math.floor(Date.now() / (15 * 60 * 1000));\nconst out = [];\nfor (const ord of items) {\n  if (!ord || !ord.orderId) continue;\n  const body = {\n    idempotencyKey: `wf03:delay:${ord.orderId}:${bucket15m}`,\n    workflowName: '03_delayed_order_alert',\n    n8nExecutionId: $execution.id,\n    roles: ['kitchen_staff', 'manager', 'owner'],\n    type: 'order_delay_sla',\n    priority: 'urgent',\n    titleAr: `تأخير طلب عن SLA: ${ord.orderNumber}`,\n    messageAr: `الطلب ${ord.orderNumber} متأخر بـ ${ord.delayMinutes} دقيقة عن زمن التحضير المقدر (${ord.estimatedPrepMinutes} دقيقة).`,\n    actionUrl: `/orders/${ord.orderId}`,\n    relatedEntityType: 'order',\n    relatedEntityId: ord.orderId,\n    dedupKey: `n8n-delay:${ord.orderId}`,\n    dedupWindowMinutes: 15\n  };\n  const ts = String(Math.floor(Date.now() / 1000));\n  const raw = JSON.stringify(body);\n  const sig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');\n  out.push({ json: { body, ts, sig } });\n}\nreturn out;"
+      },
+      "id": "code-sign-delay-alerts",
+      "name": "Prepare Throttled SLA Alerts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_INTERNAL_URL}}/api/v1/internal/n8n/actions/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "x-n8n-timestamp", "value": "={{$json.ts}}" },
+            { "name": "x-n8n-signature", "value": "={{$json.sig}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json.body}}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "http-send-delay-alert",
+      "name": "Send Delay Notification via Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 300]
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": { "main": [[{ "node": "Sign SLA Query", "type": "main", "index": 0 }]] },
+    "Sign SLA Query": { "main": [[{ "node": "Fetch Delayed Orders", "type": "main", "index": 0 }]] },
+    "Fetch Delayed Orders": { "main": [[{ "node": "Prepare Throttled SLA Alerts", "type": "main", "index": 0 }]] },
+    "Prepare Throttled SLA Alerts": { "main": [[{ "node": "Send Delay Notification via Backend", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Damascus" },
+  "tags": [{ "name": "smart-restaurant-ai" }, { "name": "orders" }]
+}

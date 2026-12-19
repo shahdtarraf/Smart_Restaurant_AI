@@ -1,0 +1,88 @@
+{
+  "name": "04 - Daily Restaurant Summary Report (Smart Restaurant AI)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "30 23 * * *" }]
+        }
+      },
+      "id": "schedule-daily-summary",
+      "name": "Daily at 23:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nif (!secret) { throw new Error('N8N_WEBHOOK_SECRET is not configured'); }\nconst ts = String(Math.floor(Date.now() / 1000));\nconst sig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.`).digest('hex');\nreturn [{ json: { ts, sig } }];"
+      },
+      "id": "code-sign-daily-query",
+      "name": "Sign Daily Summary Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.BACKEND_INTERNAL_URL}}/api/v1/internal/n8n/queries/daily-summary",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-n8n-timestamp", "value": "={{$json.ts}}" },
+            { "name": "x-n8n-signature", "value": "={{$json.sig}}" }
+          ]
+        },
+        "options": { "timeout": 10000 }
+      },
+      "id": "http-fetch-daily-summary",
+      "name": "Fetch Daily Summary from Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nconst s = $input.first().json;\nconst topName = (s.topSellingItems && s.topSellingItems[0]) ? `${s.topSellingItems[0].nameAr} (${s.topSellingItems[0].quantitySold})` : 'لا توجد مبيعات مسجلة';\nconst alertTotal = (s.inventoryAlerts?.lowStockCount || 0) + (s.inventoryAlerts?.criticalCount || 0) + (s.inventoryAlerts?.outOfStockCount || 0);\nconst body = {\n  idempotencyKey: `wf04:daily-summary:${s.date}`,\n  workflowName: '04_daily_restaurant_summary',\n  n8nExecutionId: $execution.id,\n  roles: ['manager', 'owner'],\n  type: 'system_alert',\n  priority: 'normal',\n  titleAr: `التقرير اليومي للمطعم — ${s.date}`,\n  messageAr: `الطلبات: ${s.orders?.totalCount ?? 0} | إجمالي المبيعات: ${s.orders?.grossOrderSales ?? 0} ${s.currencyCode} | صافي المقبوضات: ${s.billing?.netCollectedCashflow ?? 0} ${s.currencyCode} | الحجوزات: ${s.reservations?.totalCount ?? 0} | الأكثر مبيعاً: ${topName} | تنبيهات المخزون: ${alertTotal}.`,\n  actionUrl: '/reports',\n  relatedEntityType: 'daily_summary',\n  dedupKey: `n8n-daily-summary:${s.date}`,\n  dedupWindowMinutes: 720\n};\nconst ts = String(Math.floor(Date.now() / 1000));\nconst raw = JSON.stringify(body);\nconst sig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');\nreturn [{ json: { body, ts, sig } }];"
+      },
+      "id": "code-format-summary",
+      "name": "Format & Sign Manager Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [940, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_INTERNAL_URL}}/api/v1/internal/n8n/actions/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "x-n8n-timestamp", "value": "={{$json.ts}}" },
+            { "name": "x-n8n-signature", "value": "={{$json.sig}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json.body}}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "http-send-daily-summary",
+      "name": "Notify Management via Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1180, 300]
+    }
+  ],
+  "connections": {
+    "Daily at 23:30": { "main": [[{ "node": "Sign Daily Summary Request", "type": "main", "index": 0 }]] },
+    "Sign Daily Summary Request": { "main": [[{ "node": "Fetch Daily Summary from Backend", "type": "main", "index": 0 }]] },
+    "Fetch Daily Summary from Backend": { "main": [[{ "node": "Format & Sign Manager Notification", "type": "main", "index": 0 }]] },
+    "Format & Sign Manager Notification": { "main": [[{ "node": "Notify Management via Backend", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Damascus" },
+  "tags": [{ "name": "smart-restaurant-ai" }, { "name": "reports" }]
+}

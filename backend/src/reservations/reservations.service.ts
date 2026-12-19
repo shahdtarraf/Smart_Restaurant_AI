@@ -7,12 +7,14 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
+import { AutomationService } from '../automation/automation.service.js';
 import {
   OperationsRealtimePublisher,
   TABLES_REALTIME_CHANNEL,
 } from '../common/operations-realtime.service.js';
 import { resolveReservationTimeWindow } from '../common/timezone.helper.js';
 import type { AppConfig } from '../config/configuration.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import type { TableAvailabilityQueryDto } from '../tables/tables.schemas.js';
 import { TablesService } from '../tables/tables.service.js';
 import type { TableAvailabilityResponseDto } from '../tables/tables.types.js';
@@ -47,6 +49,10 @@ export class ReservationsService {
     private readonly realtime: OperationsRealtimePublisher,
     @Optional()
     private readonly configService?: ConfigService<AppConfig, true>,
+    @Optional()
+    private readonly notifications?: NotificationsService,
+    @Optional()
+    private readonly automation?: AutomationService,
   ) {}
 
   private getConfig() {
@@ -143,6 +149,37 @@ export class ReservationsService {
       status: created.status,
       customerId: created.customerId,
       extraChannels: created.tableId ? [TABLES_REALTIME_CHANNEL] : undefined,
+    });
+
+    if (this.notifications) {
+      const notifSvc = this.notifications;
+      void notifSvc.notifySafely(async () => {
+        await notifSvc.dispatchToRoles({
+          roles: ['receptionist', 'manager'],
+          type: 'reservation_confirmation',
+          titleAr: `حجز جديد: ${created.confirmationCode}`,
+          messageAr: `تم تسجيل حجز جديد لعدد ${created.partySize} ضيوف بتاريخ ${created.localDate} الساعة ${created.localStartTime}.`,
+          priority: 'normal',
+          actionUrl: `/reservations/${created.id}`,
+          relatedEntityType: 'reservation',
+          relatedEntityId: created.id,
+          domainEvent: 'reservation.created',
+          dedupKey: `resv-created:${created.id}`,
+        });
+      });
+    }
+    this.automation?.emitDomainEventSafely({
+      eventType: 'reservation.created',
+      entityType: 'reservation',
+      entityId: created.id,
+      idempotencyKey: `reservation.created:${created.id}`,
+      triggeredBy: actor.id,
+      payload: {
+        confirmationCode: created.confirmationCode,
+        partySize: created.partySize,
+        localDate: created.localDate,
+        localStartTime: created.localStartTime,
+      },
     });
 
     return created;
@@ -361,6 +398,31 @@ export class ReservationsService {
       customerId: updated.customerId,
       extraChannels: [TABLES_REALTIME_CHANNEL],
     });
+    if (this.notifications) {
+      const notifSvc = this.notifications;
+      void notifSvc.notifySafely(() =>
+        notifSvc.dispatchToRoles({
+          roles: ['receptionist', 'manager'],
+          type: 'reservation_confirmation',
+          titleAr: `إلغاء الحجز ${updated.confirmationCode}`,
+          messageAr: `تم إلغاء الحجز ${updated.confirmationCode} (${updated.localDate} ${updated.localStartTime}).`,
+          priority: 'normal',
+          actionUrl: `/reservations/${updated.id}`,
+          relatedEntityType: 'reservation',
+          relatedEntityId: updated.id,
+          domainEvent: 'reservation.cancelled',
+          dedupKey: `resv-cancelled:${updated.id}`,
+        }),
+      );
+    }
+    this.automation?.emitDomainEventSafely({
+      eventType: 'reservation.cancelled',
+      entityType: 'reservation',
+      entityId: updated.id,
+      idempotencyKey: `reservation.cancelled:${updated.id}`,
+      triggeredBy: actor.id,
+      payload: { confirmationCode: updated.confirmationCode },
+    });
     return updated;
   }
 
@@ -384,6 +446,23 @@ export class ReservationsService {
       customerId: updated.customerId,
       extraChannels: [TABLES_REALTIME_CHANNEL],
     });
+    if (this.notifications) {
+      const notifSvc = this.notifications;
+      void notifSvc.notifySafely(() =>
+        notifSvc.dispatchToRoles({
+          roles: ['manager', 'owner'],
+          type: 'reservation_confirmation',
+          titleAr: `تسجيل عدم حضور للحجز ${updated.confirmationCode}`,
+          messageAr: `تم تسجيل حالة عدم الحضور (No-Show) للحجز ${updated.confirmationCode} لعدد ${updated.partySize} ضيوف.`,
+          priority: 'normal',
+          actionUrl: `/reservations/${updated.id}`,
+          relatedEntityType: 'reservation',
+          relatedEntityId: updated.id,
+          domainEvent: 'reservation.no_show',
+          dedupKey: `resv-noshow:${updated.id}`,
+        }),
+      );
+    }
     return updated;
   }
 }

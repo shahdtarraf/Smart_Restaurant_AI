@@ -1,0 +1,58 @@
+{
+  "name": "06 - Waitlist Table Promotion Notification (Smart Restaurant AI)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smart-restaurant/waitlist-notification",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-waitlist",
+      "name": "Receive Waitlist Promotion Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nif (!secret) { throw new Error('N8N_WEBHOOK_SECRET is not configured'); }\nconst headers = $input.first().json.headers || {};\nconst body = $input.first().json.body || {};\nconst ts = headers['x-n8n-timestamp'];\nconst sig = headers['x-n8n-signature'];\nconst rawBody = JSON.stringify(body);\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`).digest('hex');\nif (!ts || !sig || sig !== expected) { throw new Error('Invalid HMAC signature'); }\nconst data = body.data || {};\nconst notifyBody = {\n  idempotencyKey: `wf06:${body.eventId || body.idempotencyKey}`,\n  workflowName: '06_waitlist_notification',\n  n8nExecutionId: $execution.id,\n  ...(data.customerId ? { recipientUserIds: [data.customerId] } : { roles: ['receptionist', 'manager'] }),\n  type: 'waitlist_alert',\n  priority: 'high',\n  titleAr: 'طاولتك أصبحت جاهزة الآن',\n  messageAr: `تم تخصيص طاولة مناسبة لدورك في قائمة الانتظار (${data.tableLabel || 'الصالة'}) لعدد ${data.partySize || ''} ضيوف. يرجى التوجه للاستقبال خلال المهلة المحددة.`,\n  actionUrl: '/waitlist',\n  relatedEntityType: 'waitlist',\n  relatedEntityId: body.entityId,\n  dedupKey: `n8n-waitlist:${body.entityId}`,\n  dedupWindowMinutes: 30\n};\nconst outTs = String(Math.floor(Date.now() / 1000));\nconst outRaw = JSON.stringify(notifyBody);\nconst outSig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${outTs}.${outRaw}`).digest('hex');\nreturn [{ json: { notifyBody, outTs, outSig } }];"
+      },
+      "id": "code-verify-waitlist",
+      "name": "Verify HMAC & Prepare Waitlist Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_INTERNAL_URL}}/api/v1/internal/n8n/actions/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "x-n8n-timestamp", "value": "={{$json.outTs}}" },
+            { "name": "x-n8n-signature", "value": "={{$json.outSig}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json.notifyBody}}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "http-notify-waitlist",
+      "name": "Send Waitlist Notification via Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [800, 300]
+    }
+  ],
+  "connections": {
+    "Receive Waitlist Promotion Event": { "main": [[{ "node": "Verify HMAC & Prepare Waitlist Alert", "type": "main", "index": 0 }]] },
+    "Verify HMAC & Prepare Waitlist Alert": { "main": [[{ "node": "Send Waitlist Notification via Backend", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Damascus" },
+  "tags": [{ "name": "smart-restaurant-ai" }, { "name": "waitlist" }]
+}

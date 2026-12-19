@@ -1,0 +1,58 @@
+{
+  "name": "05 - Payment & Invoice Notification (Smart Restaurant AI)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smart-restaurant/payment-notification",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-payment",
+      "name": "Receive Payment/Invoice Event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nif (!secret) { throw new Error('N8N_WEBHOOK_SECRET is not configured'); }\nconst headers = $input.first().json.headers || {};\nconst body = $input.first().json.body || {};\nconst ts = headers['x-n8n-timestamp'];\nconst sig = headers['x-n8n-signature'];\nconst rawBody = JSON.stringify(body);\nconst expected = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`).digest('hex');\nif (!ts || !sig || sig !== expected) { throw new Error('Invalid HMAC signature'); }\nconst data = body.data || {};\nconst isPaid = body.eventType === 'invoice.paid';\nconst isCreated = body.eventType === 'invoice.created';\nconst titleAr = isPaid ? `اكتمال سداد الفاتورة ${data.invoiceNumber || ''}` : isCreated ? `إصدار فاتورة جديدة ${data.invoiceNumber || ''}` : `تسجيل دفعة للفاتورة ${data.invoiceNumber || ''}`;\nconst messageAr = isCreated\n  ? `تم إصدار الفاتورة ${data.invoiceNumber || ''} بمبلغ إجمالي ${data.totalAmount ?? 0} ${data.currencyCode || ''}.`\n  : `تم تسجيل دفعة بمبلغ ${data.amount ?? data.totalAmount ?? 0} ${data.currencyCode || ''} للفاتورة ${data.invoiceNumber || ''}.`;\nconst notifyBody = {\n  idempotencyKey: `wf05:${body.eventId || body.idempotencyKey}`,\n  workflowName: '05_payment_notification',\n  n8nExecutionId: $execution.id,\n  roles: ['receptionist', 'manager', 'owner'],\n  type: 'payment_receipt',\n  priority: 'normal',\n  titleAr,\n  messageAr,\n  actionUrl: `/billing/${data.invoiceId || body.entityId}`,\n  relatedEntityType: 'invoice',\n  relatedEntityId: data.invoiceId || body.entityId,\n  dedupKey: `n8n-pay:${body.eventId}`,\n  dedupWindowMinutes: 60\n};\nconst outTs = String(Math.floor(Date.now() / 1000));\nconst outRaw = JSON.stringify(notifyBody);\nconst outSig = 'sha256=' + crypto.createHmac('sha256', secret).update(`${outTs}.${outRaw}`).digest('hex');\nreturn [{ json: { notifyBody, outTs, outSig } }];"
+      },
+      "id": "code-verify-payment",
+      "name": "Verify HMAC & Build Payment Notice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_INTERNAL_URL}}/api/v1/internal/n8n/actions/notify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "x-n8n-timestamp", "value": "={{$json.outTs}}" },
+            { "name": "x-n8n-signature", "value": "={{$json.outSig}}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json.notifyBody}}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "http-notify-payment",
+      "name": "Dispatch Payment Notification via Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [800, 300]
+    }
+  ],
+  "connections": {
+    "Receive Payment/Invoice Event": { "main": [[{ "node": "Verify HMAC & Build Payment Notice", "type": "main", "index": 0 }]] },
+    "Verify HMAC & Build Payment Notice": { "main": [[{ "node": "Dispatch Payment Notification via Backend", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "Asia/Damascus" },
+  "tags": [{ "name": "smart-restaurant-ai" }, { "name": "billing" }]
+}

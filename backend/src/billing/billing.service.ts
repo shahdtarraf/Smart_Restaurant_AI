@@ -6,8 +6,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AuthenticatedUser } from '../auth/auth.types.js';
+import { AutomationService } from '../automation/automation.service.js';
 import { OperationsRealtimePublisher } from '../common/operations-realtime.service.js';
 import type { AppConfig } from '../config/configuration.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { ReservationsService } from '../reservations/reservations.service.js';
 import { WaitlistService } from '../waitlist/waitlist.service.js';
 import {
@@ -49,6 +51,10 @@ export class BillingService {
     private readonly waitlistService: WaitlistService,
     @Optional()
     private readonly configService?: ConfigService<AppConfig, true>,
+    @Optional()
+    private readonly notifications?: NotificationsService,
+    @Optional()
+    private readonly automation?: AutomationService,
   ) {}
 
   getPolicyConfig(): BillingPolicyConfig {
@@ -127,6 +133,38 @@ export class BillingService {
       referenceCode: created.invoiceNumber,
       status: created.paymentStatus,
       customerId: created.customerId,
+    });
+    if (this.notifications) {
+      const notifSvc = this.notifications;
+      void notifSvc.notifySafely(async () => {
+        if (created.customerId) {
+          await notifSvc.createNotification({
+            userId: created.customerId,
+            type: 'payment_receipt',
+            titleAr: `إصدار الفاتورة ${created.invoiceNumber}`,
+            messageAr: `تم إصدار فاتورة جديدة بمبلغ إجمالي ${created.totalAmount} ${created.currencyCode}.`,
+            priority: 'normal',
+            actionUrl: `/billing/${created.id}`,
+            relatedEntityType: 'invoice',
+            relatedEntityId: created.id,
+            domainEvent: 'invoice.created',
+            dedupKey: `inv-created:${created.id}`,
+          });
+        }
+      });
+    }
+    this.automation?.emitDomainEventSafely({
+      eventType: 'invoice.created',
+      entityType: 'invoice',
+      entityId: created.id,
+      idempotencyKey: `invoice.created:${created.id}`,
+      triggeredBy: actor.id,
+      payload: {
+        invoiceId: created.id,
+        invoiceNumber: created.invoiceNumber,
+        totalAmount: created.totalAmount,
+        currencyCode: created.currencyCode,
+      },
     });
     return created;
   }
@@ -232,16 +270,49 @@ export class BillingService {
     });
 
     if (!result.idempotentReplay) {
+      const isPaid = result.invoice.paymentStatus === 'paid';
       await this.realtime.publish({
         domain: 'billing',
-        eventType:
-          result.invoice.paymentStatus === 'paid'
-            ? 'invoice_paid'
-            : 'payment_recorded',
+        eventType: isPaid ? 'invoice_paid' : 'payment_recorded',
         entityId: result.invoice.id,
         referenceCode: result.invoice.invoiceNumber,
         status: result.invoice.paymentStatus,
         customerId: result.invoice.customerId,
+      });
+      if (this.notifications) {
+        const notifSvc = this.notifications;
+        void notifSvc.notifySafely(async () => {
+          if (result.invoice.customerId) {
+            await notifSvc.createNotification({
+              userId: result.invoice.customerId,
+              type: 'payment_receipt',
+              titleAr: isPaid
+                ? `تم سداد الفاتورة ${result.invoice.invoiceNumber} بالكامل`
+                : `تم تسجيل دفعة على الفاتورة ${result.invoice.invoiceNumber}`,
+              messageAr: `تم قيد دفعة بمبلغ ${result.payment.amount} ${result.invoice.currencyCode}. المتبقي: ${result.invoice.remainingBalance} ${result.invoice.currencyCode}.`,
+              priority: 'normal',
+              actionUrl: `/billing/${result.invoice.id}`,
+              relatedEntityType: 'invoice',
+              relatedEntityId: result.invoice.id,
+              domainEvent: isPaid ? 'invoice.paid' : 'payment.recorded',
+              dedupKey: `pay:${result.payment.id}`,
+            });
+          }
+        });
+      }
+      this.automation?.emitDomainEventSafely({
+        eventType: isPaid ? 'invoice.paid' : 'payment.recorded',
+        entityType: 'payment',
+        entityId: result.payment.id,
+        idempotencyKey: `payment:${result.payment.id}`,
+        triggeredBy: actor.id,
+        payload: {
+          invoiceId: result.invoice.id,
+          invoiceNumber: result.invoice.invoiceNumber,
+          amount: result.payment.amount,
+          currencyCode: result.invoice.currencyCode,
+          remainingBalance: result.invoice.remainingBalance,
+        },
       });
     }
 
