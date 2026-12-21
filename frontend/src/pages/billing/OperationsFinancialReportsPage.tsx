@@ -69,7 +69,7 @@ export default function OperationsFinancialReportsPage() {
       <section className="surface-card">
         <div className="surface-header">
           <div>
-            <h1>التقارير المالية والتشغيلية الحية (Phase 7)</h1>
+            <h1>التقارير المالية والتشغيلية الحية</h1>
             <p className="muted-text" style={{ marginBottom: 0 }}>
               مؤشرات حقيقية محسوبة مباشرة من PostgreSQL للحجوزات وقائمة الانتظار والفواتير والمدفوعات.
             </p>

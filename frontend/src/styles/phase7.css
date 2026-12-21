@@ -1,12 +1,11 @@
-/* تنسيقات المرحلة 7 — الطاولات وخريطة الصالة، الحجوزات، قائمة الانتظار، والفواتير والمدفوعات (Responsive RTL) */
+/* ============================================================================
+ * Tables Floor Plan, Reservations, Waitlist & Billing — Design System Harmonized
+ * ============================================================================ */
 
-/* ==========================================================================
-   خريطة الصالة التفاعلية (Floor Plan)
-   ========================================================================== */
 .floor-plan-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.65rem;
+  gap: 0.75rem;
   align-items: center;
   margin-bottom: 1rem;
 }
@@ -14,10 +13,10 @@
 .floor-legend-item {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
   font-size: 0.84rem;
-  font-weight: 600;
-  color: var(--text-muted);
+  font-weight: 700;
+  color: var(--charcoal-700);
 }
 
 .floor-dot {
@@ -27,31 +26,21 @@
   display: inline-block;
 }
 
-.floor-dot-available {
-  background: #16a34a;
-}
-.floor-dot-reserved {
-  background: #d97706;
-}
-.floor-dot-occupied {
-  background: #dc2626;
-}
-.floor-dot-cleaning {
-  background: #0284c7;
-}
-.floor-dot-out_of_service {
-  background: #64748b;
-}
+.floor-dot-available { background: var(--success); }
+.floor-dot-reserved { background: var(--gold-600); }
+.floor-dot-occupied { background: var(--danger); }
+.floor-dot-cleaning { background: var(--info); }
+.floor-dot-out_of_service { background: var(--charcoal-400); }
 
 .floor-canvas-shell {
   overflow-x: auto;
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
   background:
-    radial-gradient(#cbd5e1 1px, transparent 1px),
-    linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
-  background-size: 20px 20px, 100% 100%;
-  padding: 1rem;
+    radial-gradient(var(--cream-300) 1.2px, transparent 1.2px),
+    linear-gradient(180deg, var(--cream-50) 0%, var(--cream-100) 100%);
+  background-size: 22px 22px, 100% 100%;
+  padding: 1.1rem;
 }
 
 .floor-canvas-stage {
@@ -65,25 +54,25 @@
   left: 12px;
   right: 12px;
   top: 390px;
-  border-top: 2px dashed #94a3b8;
+  border-top: 2px dashed var(--sage-500);
   display: flex;
   justify-content: space-between;
   padding-top: 4px;
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-weight: 700;
-  color: var(--text-muted);
+  color: var(--forest-900);
   pointer-events: none;
 }
 
 .floor-table-node {
   position: absolute;
-  width: 158px;
-  min-height: 102px;
-  padding: 0.65rem 0.75rem;
-  border-radius: 12px;
+  width: 160px;
+  min-height: 104px;
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-md);
   border: 2px solid var(--border-subtle);
-  background: #ffffff;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.07);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -91,31 +80,31 @@
   gap: 0.25rem;
   text-align: right;
   font-family: inherit;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
 
 .floor-table-node:hover {
   transform: translateY(-2px);
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.12);
+  box-shadow: var(--shadow-md);
 }
 
 .floor-table-node.selected {
-  outline: 3px solid var(--brand-primary);
+  outline: 3px solid var(--forest-900);
   outline-offset: 2px;
 }
 
 .floor-table-node.shape-round {
   border-radius: 999px;
-  width: 138px;
-  height: 138px;
+  width: 140px;
+  height: 140px;
   align-items: center;
   text-align: center;
   justify-content: center;
 }
 
 .floor-table-node.shape-square {
-  width: 132px;
-  min-height: 118px;
+  width: 134px;
+  min-height: 120px;
 }
 
 .floor-table-node.shape-booth {
@@ -123,51 +112,49 @@
 }
 
 .floor-table-node.status-available {
-  border-color: #16a34a;
-  background: #f0fdf4;
+  border-color: var(--success);
+  background: var(--success-soft);
 }
 
 .floor-table-node.status-reserved {
-  border-color: #d97706;
-  background: #fffbeb;
+  border-color: var(--gold-600);
+  background: var(--gold-100);
 }
 
 .floor-table-node.status-occupied {
-  border-color: #dc2626;
-  background: #fef2f2;
+  border-color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .floor-table-node.status-cleaning {
-  border-color: #0284c7;
-  background: #f0f9ff;
+  border-color: var(--info);
+  background: var(--info-soft);
 }
 
 .floor-table-node.status-out_of_service {
-  border-color: #94a3b8;
-  background: #f1f5f9;
-  opacity: 0.75;
+  border-color: var(--charcoal-400);
+  background: var(--cream-200);
+  opacity: 0.78;
 }
 
 .floor-node-num {
   font-size: 1rem;
   font-weight: 800;
-  color: var(--text-primary);
+  color: var(--charcoal-950);
 }
 
 .floor-node-meta {
   font-size: 0.78rem;
-  color: var(--text-muted);
+  color: var(--charcoal-700);
 }
 
-/* ==========================================================================
-   شارات الحالات الموحدة للمرحلة 7
-   ========================================================================== */
+/* Status Pills */
 .p7-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.22rem 0.65rem;
-  border-radius: 999px;
+  padding: 0.22rem 0.68rem;
+  border-radius: var(--radius-pill);
   font-size: 0.78rem;
   font-weight: 700;
   white-space: nowrap;
@@ -178,9 +165,9 @@
 .p7-status-paid,
 .p7-status-succeeded,
 .p7-status-completed {
-  background: #dcfce7;
-  color: #166534;
-  border: 1px solid #bbf7d0;
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid var(--success-border);
 }
 
 .p7-status-pending,
@@ -188,25 +175,25 @@
 .p7-status-reserved,
 .p7-status-partially_paid,
 .p7-status-unpaid {
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fde68a;
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
 }
 
 .p7-status-notified,
 .p7-status-reminded,
 .p7-status-cleaning,
 .p7-status-issued {
-  background: #e0f2fe;
-  color: #075985;
-  border: 1px solid #bae6fd;
+  background: var(--info-soft);
+  color: var(--info);
+  border: 1px solid var(--info-border);
 }
 
 .p7-status-seated,
 .p7-status-occupied {
-  background: #ede9fe;
-  color: #5b21b6;
-  border: 1px solid #ddd6fe;
+  background: var(--forest-100);
+  color: var(--forest-900);
+  border: 1px solid var(--sage-200);
 }
 
 .p7-status-cancelled,
@@ -217,22 +204,21 @@
 .p7-status-refunded,
 .p7-status-failed,
 .p7-status-out_of_service {
-  background: #fee2e2;
-  color: #991b1b;
-  border: 1px solid #fecaca;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid var(--danger-border);
 }
 
-/* ==========================================================================
-   التقويم وقائمة الانتظار والفواتير وPDF
-   ========================================================================== */
+/* Calendar, Waitlist & Invoices */
 .calendar-day-section {
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  padding: 1rem;
-  background: #ffffff;
+  border-radius: var(--radius-md);
+  padding: 1.05rem;
+  background: var(--bg-surface);
   display: flex;
   flex-direction: column;
-  gap: 0.7rem;
+  gap: 0.75rem;
+  box-shadow: var(--shadow-xs);
 }
 
 .calendar-day-header {
@@ -246,93 +232,87 @@
 .calendar-slot-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 0.75rem;
+  gap: 0.8rem;
 }
 
 .calendar-slot-card {
   border: 1px solid var(--border-subtle);
-  border-right: 4px solid var(--brand-primary);
-  border-radius: 10px;
-  padding: 0.75rem;
-  background: #f8fafc;
+  border-right: 4px solid var(--forest-900);
+  border-radius: var(--radius-sm);
+  padding: 0.8rem;
+  background: var(--cream-50);
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
   text-decoration: none;
   color: inherit;
+  transition: all 0.15s ease;
 }
 
 .calendar-slot-card:hover {
-  border-color: var(--brand-primary);
-  background: #f0fdfa;
+  border-color: var(--gold-500);
+  background: var(--forest-50);
 }
 
 .queue-position-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 36px;
-  height: 36px;
+  min-width: 38px;
+  height: 38px;
   border-radius: 10px;
-  background: var(--brand-primary);
+  background: var(--forest-900);
   color: #ffffff;
   font-weight: 800;
   font-size: 1rem;
 }
 
 .queue-position-badge.priority {
-  background: #b45309;
+  background: var(--gold-600);
 }
 
 .wait-estimate-box {
-  background: #f0f9ff;
-  border: 1px solid #bae6fd;
-  color: #075985;
-  border-radius: 10px;
-  padding: 0.55rem 0.75rem;
-  font-size: 0.84rem;
+  background: var(--forest-50);
+  border: 1px solid var(--sage-200);
+  color: var(--forest-900);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.85rem;
+  font-size: 0.85rem;
 }
 
 .invoice-document-sheet {
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  padding: 1.35rem;
-  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-top: 4px solid var(--gold-500);
+  border-radius: var(--radius-lg);
+  padding: 1.4rem;
+  background: var(--bg-surface);
 }
 
 .invoice-pdf-frame {
   width: 100%;
   height: 680px;
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  background: #f1f5f9;
-}
-
-.detail-drawer-panel {
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  padding: 1.15rem;
-  background: #f8fafc;
-  margin-top: 1rem;
+  border-radius: var(--radius-md);
+  background: var(--cream-100);
 }
 
 .report-bar-row {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.35rem;
 }
 
 .report-bar-track {
   width: 100%;
   height: 10px;
-  background: #e2e8f0;
+  background: var(--cream-200);
   border-radius: 999px;
   overflow: hidden;
 }
 
 .report-bar-fill {
   height: 100%;
-  background: var(--brand-primary);
+  background: linear-gradient(90deg, var(--forest-900), var(--gold-500));
   border-radius: 999px;
 }
 

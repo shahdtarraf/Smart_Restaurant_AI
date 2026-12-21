@@ -1,8 +1,10 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import OrdersSubnav from '../../components/OrdersSubnav'
+import { StarRatingDisplay, StarRatingInput } from '../../components/ui/StarRating'
 import { useAuth } from '../../context/useAuth'
 import { useOrdersRealtime } from '../../hooks/useOrdersRealtime'
 import AppLink from '../../router/AppLink'
+import { navigateTo } from '../../router/navigation'
 import { ApiError } from '../../services/api'
 import {
   cancelOrderApi,
@@ -16,6 +18,11 @@ import {
   updatePendingOrderApi,
 } from '../../services/ordersService'
 import { fetchInvoiceByOrderApi } from '../../services/phase7Service'
+import {
+  billingExtrasApi,
+  reviewsApi,
+  type OrderReview,
+} from '../../services/reviewsAndRecsService'
 import { INVENTORY_TX_LABELS_AR } from '../../types/inventory'
 import {
   type DiningTable,
@@ -89,6 +96,14 @@ export default function OrderDetailPage({ orderId }: { orderId: string }) {
     orderId: string
     invoiceId: string
   } | null>(null)
+  // تقييم الطلب والأصناف (UC-14)
+  const [existingReview, setExistingReview] = useState<OrderReview | null>(null)
+  const [reviewSkipped, setReviewSkipped] = useState(false)
+  const [serviceRating, setServiceRating] = useState(5)
+  const [reviewComment, setReviewComment] = useState('')
+  const [itemRatings, setItemRatings] = useState<Record<string, number>>({})
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false)
+  const [isRequestingBill, setIsRequestingBill] = useState(false)
   const eligibleInvoiceOrderId =
     !isKitchen && order && order.orderStatus !== 'cancelled' ? order.id : null
   const linkedInvoiceId =
@@ -157,6 +172,82 @@ export default function OrderDetailPage({ orderId }: { orderId: string }) {
       cancelled = true
     }
   }, [eligibleInvoiceOrderId, refreshTick])
+
+  useEffect(() => {
+    if (!order || (order.orderStatus !== 'served' && order.orderStatus !== 'completed')) {
+      return
+    }
+    let cancelled = false
+    void reviewsApi
+      .getOrderReview(order.id)
+      .then((rev) => {
+        if (!cancelled) {
+          setExistingReview(rev)
+          if (!rev) {
+            const defaults: Record<string, number> = {}
+            for (const it of order.items) {
+              defaults[it.id] = 5
+            }
+            setItemRatings((prev) =>
+              Object.keys(prev).length > 0 ? prev : defaults,
+            )
+          }
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [order])
+
+  const handleRequestBill = async () => {
+    if (!order || isRequestingBill) return
+    setIsRequestingBill(true)
+    setErrorMsg(null)
+    setSuccessMsg(null)
+    try {
+      const res = await billingExtrasApi.requestBill({ orderId: order.id })
+      setSuccessMsg(res.messageAr)
+      if (res.invoice) {
+        setLinkedInvoice({ orderId: order.id, invoiceId: res.invoice.id })
+        navigateTo(`/billing/${res.invoice.id}`)
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'تعذّر إرسال طلب الحساب حالياً',
+      )
+    } finally {
+      setIsRequestingBill(false)
+    }
+  }
+
+  const handleSubmitReview = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!order || isSubmittingReview) return
+    setIsSubmittingReview(true)
+    setErrorMsg(null)
+    setSuccessMsg(null)
+    try {
+      const created = await reviewsApi.submitOrderReview(order.id, {
+        serviceRating,
+        comment: reviewComment.trim() || null,
+        itemRatings: order.items.map((it) => ({
+          orderItemId: it.id,
+          rating: itemRatings[it.id] ?? serviceRating,
+        })),
+      })
+      setExistingReview(created)
+      setSuccessMsg(
+        'شكراً لمشاركتك! تم حفظ تقييمك وتحديث متوسط تقييم الأطباق وتحسين توصياتك المستقبلية.',
+      )
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiError ? err.message : 'تعذّر حفظ التقييم حالياً',
+      )
+    } finally {
+      setIsSubmittingReview(false)
+    }
+  }
 
   useEffect(() => {
     if (!showEditForm || order?.orderType !== 'dine_in' || tables.length > 0) {
@@ -474,11 +565,20 @@ export default function OrderDetailPage({ orderId }: { orderId: string }) {
                   ) : !isCustomer ? (
                     <AppLink
                       to={`/billing/new?orderId=${order.id}`}
-                      className="btn btn-outline btn-sm"
+                      className="btn btn-secondary btn-sm"
                     >
                       إصدار فاتورة لهذا الطلب
                     </AppLink>
-                  ) : null
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-gold btn-sm"
+                      disabled={isRequestingBill}
+                      onClick={() => void handleRequestBill()}
+                    >
+                      {isRequestingBill ? 'جارٍ طلب الحساب…' : 'طلب الحساب / الفاتورة'}
+                    </button>
+                  )
                 )}
 
                 {!isKitchen && order.orderStatus === 'pending' && (
@@ -650,6 +750,149 @@ export default function OrderDetailPage({ orderId }: { orderId: string }) {
           </div>
         </section>
       )}
+
+      {/* قسم تقييم الطلب والأصناف (مُفعّل فقط بعد التسليم أو الإكمال) */}
+      {order &&
+        (order.orderStatus === 'served' || order.orderStatus === 'completed') && (
+          <section className="surface-card" id="review">
+            <div className="surface-header">
+              <div>
+                <h2 style={{ margin: 0 }}>تقييم الطلب والأصناف ★</h2>
+                <p className="muted-text" style={{ margin: 0, fontSize: '0.86rem' }}>
+                  قيّم كل طبق والخدمة العامة من 1 إلى 5 نجوم لتحسين جودة التجربة وتوصياتك.
+                </p>
+              </div>
+              {existingReview && (
+                <span
+                  className={`badge ${
+                    existingReview.sentimentLabel === 'negative'
+                      ? 'badge-danger'
+                      : existingReview.sentimentLabel === 'positive'
+                        ? 'badge-success'
+                        : 'badge-neutral'
+                  }`}
+                >
+                  تحليل المشاعر:{' '}
+                  {existingReview.sentimentLabel === 'positive'
+                    ? 'إيجابي'
+                    : existingReview.sentimentLabel === 'negative'
+                      ? 'سلبي (إشعار للإدارة)'
+                      : 'محايد'}
+                </span>
+              )}
+            </div>
+
+            {existingReview ? (
+              <div className="stack-sm">
+                <div className="inline-actions">
+                  <span>تقييم الخدمة العامة:</span>
+                  <StarRatingDisplay rating={existingReview.serviceRating} />
+                  <span>• التقييم الإجمالي:</span>
+                  <StarRatingDisplay rating={existingReview.overallRating} />
+                </div>
+                {existingReview.comment && (
+                  <p className="detail-drawer-panel" style={{ marginTop: 0 }}>
+                    "{existingReview.comment}"
+                  </p>
+                )}
+                {existingReview.itemReviews.length > 0 && (
+                  <div className="grid-2">
+                    {existingReview.itemReviews.map((ir) => (
+                      <div key={ir.id} className="inventory-alert-card">
+                        <strong>{ir.menuItemNameAr}</strong>
+                        <StarRatingDisplay rating={ir.rating} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : isCustomer && !reviewSkipped ? (
+              <form
+                className="form-stack"
+                onSubmit={(e) => void handleSubmitReview(e)}
+              >
+                <div className="inventory-alert-card">
+                  <div>
+                    <strong>التقييم العام للخدمة والتجربة</strong>
+                    <div className="field-hint">من 1 (ضعيف) إلى 5 (ممتاز)</div>
+                  </div>
+                  <StarRatingInput
+                    value={serviceRating}
+                    onChange={setServiceRating}
+                    ariaLabel="التقييم العام للخدمة"
+                  />
+                </div>
+
+                <div className="stack-sm">
+                  <strong style={{ fontSize: '0.92rem' }}>تقييم كل طبق:</strong>
+                  {order.items.map((item) => (
+                    <div key={item.id} className="inventory-alert-card">
+                      <div>
+                        <strong>{item.menuItemNameAr}</strong>
+                        <div className="field-hint">الكمية: {item.quantity}</div>
+                      </div>
+                      <StarRatingInput
+                        value={itemRatings[item.id] ?? 5}
+                        onChange={(val) =>
+                          setItemRatings((prev) => ({ ...prev, [item.id]: val }))
+                        }
+                        ariaLabel={`تقييم ${item.menuItemNameAr}`}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="order-review-comment">
+                    ملاحظات إضافية (اختياري — بالعربية أو الإنجليزية)
+                  </label>
+                  <textarea
+                    id="order-review-comment"
+                    rows={3}
+                    className="field-textarea"
+                    value={reviewComment}
+                    onChange={(e) => setReviewComment(e.target.value)}
+                    placeholder="أخبرنا بما أعجبك أو أي ملاحظة تود مشاركتها مع إدارة المطعم…"
+                  />
+                </div>
+
+                <div className="form-actions">
+                  <button
+                    type="submit"
+                    className="btn btn-gold"
+                    disabled={isSubmittingReview}
+                  >
+                    {isSubmittingReview ? 'جارٍ إرسال التقييم…' : 'إرسال التقييم'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={() => setReviewSkipped(true)}
+                  >
+                    تخطي التقييم الآن
+                  </button>
+                </div>
+              </form>
+            ) : reviewSkipped ? (
+              <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
+                <span className="muted-text">
+                  تم تخطي التقييم مؤقتاً؛ يمكنك العودة لتقييم طلبك في أي وقت.
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => setReviewSkipped(false)}
+                >
+                  فتح نموذج التقييم
+                </button>
+              </div>
+            ) : (
+              <p className="muted-text" style={{ margin: 0 }}>
+                لم يُرسل الزبون تقييماً لهذا الطلب بعد.
+              </p>
+            )}
+          </section>
+        )}
 
       {order && (
         <div className="inventory-split-grid">

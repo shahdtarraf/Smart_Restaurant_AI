@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import InventorySubnav from '../../components/InventorySubnav'
+import { ResponsiveBarChart } from '../../components/ui/Charts'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import { fetchInventoryDashboardApi } from '../../services/inventoryService'
@@ -251,39 +252,50 @@ export default function InventoryDashboardPage() {
                 لم تُسجّل حركات مخزنية خلال الثلاثين يوماً الماضية.
               </p>
             ) : (
-              <div className="data-table-wrapper">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>نوع الحركة</th>
-                      <th>العدد</th>
-                      <th>صافي التغير</th>
-                      <th>الأثر المالي</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {dashboard.movementSummaryLast30Days.map((row) => (
-                      <tr key={row.transactionType}>
-                        <td>{row.labelAr}</td>
-                        <td>{row.transactionsCount}</td>
-                        <td>
-                          <span
-                            className={
-                              row.netQuantityDelta >= 0
-                                ? 'delta-positive'
-                                : 'delta-negative'
-                            }
-                          >
-                            {row.netQuantityDelta > 0
-                              ? `+${row.netQuantityDelta}`
-                              : row.netQuantityDelta}
-                          </span>
-                        </td>
-                        <td>{formatCurrency(row.totalValuationImpact)}</td>
+              <div className="stack-md">
+                <ResponsiveBarChart
+                  height={185}
+                  valueSuffix="ل.س"
+                  data={dashboard.movementSummaryLast30Days.map((row) => ({
+                    label: row.labelAr,
+                    value: Math.abs(row.totalValuationImpact),
+                    hint: `${row.transactionsCount} حركة`,
+                  }))}
+                />
+                <div className="data-table-wrapper">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>نوع الحركة</th>
+                        <th>العدد</th>
+                        <th>صافي التغير</th>
+                        <th>الأثر المالي</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {dashboard.movementSummaryLast30Days.map((row) => (
+                        <tr key={row.transactionType}>
+                          <td>{row.labelAr}</td>
+                          <td>{row.transactionsCount}</td>
+                          <td>
+                            <span
+                              className={
+                                row.netQuantityDelta >= 0
+                                  ? 'delta-positive'
+                                  : 'delta-negative'
+                              }
+                            >
+                              {row.netQuantityDelta > 0
+                                ? `+${row.netQuantityDelta}`
+                                : row.netQuantityDelta}
+                            </span>
+                          </td>
+                          <td>{formatCurrency(row.totalValuationImpact)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </section>

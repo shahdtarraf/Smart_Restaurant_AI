@@ -460,12 +460,47 @@ export default function ReservationFormPage({
               )}
 
               {availability && (
-                <p className="field-hint" style={{ marginTop: '0.5rem', marginBottom: 0 }}>
-                  الفترة المحسوبة: {availability.localDate} ({availability.localStartTime} ←{' '}
-                  {availability.localEndTime}) — الطاولات المتاحة:{' '}
-                  <strong>{availability.availableTables.length}</strong> | غير المتاحة:{' '}
-                  {availability.unavailableTables.length}
-                </p>
+                <div className="stack-sm" style={{ marginTop: '0.65rem' }}>
+                  <p className="field-hint" style={{ margin: 0 }}>
+                    الفترة المحسوبة: {availability.localDate} ({availability.localStartTime} ←{' '}
+                    {availability.localEndTime}) — الطاولات المتاحة:{' '}
+                    <strong>{availability.availableTables.length}</strong> | غير المتاحة:{' '}
+                    {availability.unavailableTables.length}
+                  </p>
+
+                  {availability.availableTables.length === 0 && (
+                    <div className="alert-banner alert-warning" style={{ marginBottom: 0 }}>
+                      <strong>لا توجد طاولات متاحة في هذا التوقيت تحديداً.</strong>
+                      {availability.nearestAvailableSlots &&
+                        availability.nearestAvailableSlots.length > 0 && (
+                          <div className="stack-sm" style={{ marginTop: '0.5rem' }}>
+                            <span>أقرب الأوقات المتاحة المقترحة لنفس عدد الضيوف:</span>
+                            <div className="inline-actions">
+                              {availability.nearestAvailableSlots.map((slot) => (
+                                <button
+                                  key={`${slot.localDate}-${slot.localStartTime}`}
+                                  type="button"
+                                  className="btn btn-sm btn-secondary"
+                                  onClick={() => {
+                                    setReservationDate(slot.localDate)
+                                    setStartTime(slot.localStartTime)
+                                    setTableId(slot.recommendedTableId ?? '')
+                                  }}
+                                >
+                                  {slot.localDate} • {slot.localStartTime}–{slot.localEndTime} ({slot.availableCount} طاولة)
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      <div className="inline-actions" style={{ marginTop: '0.6rem' }}>
+                        <AppLink to="/waitlist" className="btn btn-sm btn-gold">
+                          الانضمام إلى قائمة الانتظار الذكية
+                        </AppLink>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 

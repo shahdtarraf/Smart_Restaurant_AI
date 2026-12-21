@@ -629,6 +629,7 @@ export default function NotificationsCenterPage() {
             <div className="inline-actions" style={{ marginTop: '0.4rem' }}>
               {(
                 [
+                  ['customer', 'الزبائن'],
                   ['receptionist', 'الاستقبال'],
                   ['kitchen_staff', 'المطبخ'],
                   ['inventory_officer', 'المخزون'],

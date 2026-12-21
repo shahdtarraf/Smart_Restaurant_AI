@@ -1,12 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { StarRatingDisplay } from '../../components/ui/StarRating'
 import { useAuth } from '../../context/useAuth'
 import AppLink from '../../router/AppLink'
+import { navigateTo } from '../../router/navigation'
 import { ApiError } from '../../services/api'
+import { addToSharedCart, getSharedCartCount } from '../../services/cartStorage'
 import {
   fetchPublicMenuApi,
   fetchPublicMenuItemApi,
 } from '../../services/menuService'
+import {
+  recommendationsApi,
+  reviewsApi,
+  type CustomerRecommendationsResponse,
+  type PublicMenuItemReviews,
+  type RecommendedMenuItem,
+} from '../../services/reviewsAndRecsService'
 import type { PublicMenuCatalog, PublicMenuItem } from '../../types/menu'
+import { formatCurrencyAmount } from '../../types/phase7'
 
 export default function PublicMenuPage() {
   const { user } = useAuth()
@@ -15,7 +26,9 @@ export default function PublicMenuPage() {
     user?.role === 'receptionist' ||
     user?.role === 'manager' ||
     user?.role === 'owner'
+
   const [catalog, setCatalog] = useState<PublicMenuCatalog | null>(null)
+  const [recs, setRecs] = useState<CustomerRecommendationsResponse | null>(null)
   const [searchInput, setSearchInput] = useState('')
   const [appliedSearch, setAppliedSearch] = useState('')
   const [selectedCategoryId, setSelectedCategoryId] = useState('')
@@ -27,10 +40,29 @@ export default function PublicMenuPage() {
   const [page, setPage] = useState(1)
   const [isLoading, setIsLoading] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [cartToast, setCartToast] = useState<string | null>(null)
+  const [cartCount, setCartCount] = useState(() => getSharedCartCount())
 
-  // نافذة تفاصيل الصنف للزبون
+  // نافذة تفاصيل الصنف مع المكونات والتقييمات
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null)
+  const [selectedItemReviews, setSelectedItemReviews] =
+    useState<PublicMenuItemReviews | null>(null)
   const [isDetailLoading, setIsDetailLoading] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    const loadRecs = user
+      ? recommendationsApi.getMyRecommendations(4)
+      : recommendationsApi.getPublicPopular(4)
+    void loadRecs
+      .then((r) => {
+        if (!cancelled) setRecs(r)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [user])
 
   useEffect(() => {
     let cancelled = false
@@ -70,6 +102,21 @@ export default function PublicMenuPage() {
     }
   }, [appliedSearch, selectedCategoryId, featuredOnly, appliedMaxPrice, page])
 
+  const hasActiveFilters = Boolean(
+    appliedSearch || selectedCategoryId || featuredOnly || appliedMaxPrice,
+  )
+
+  const handleResetFilters = () => {
+    setIsLoading(true)
+    setSearchInput('')
+    setAppliedSearch('')
+    setMaxPriceInput('')
+    setAppliedMaxPrice(undefined)
+    setSelectedCategoryId('')
+    setFeaturedOnly(false)
+    setPage(1)
+  }
+
   const handleSearchSubmit = (event: FormEvent) => {
     event.preventDefault()
     setIsLoading(true)
@@ -85,9 +132,14 @@ export default function PublicMenuPage() {
 
   const handleOpenDetail = async (itemId: string) => {
     setIsDetailLoading(true)
+    setSelectedItemReviews(null)
     try {
-      const detail = await fetchPublicMenuItemApi(itemId)
+      const [detail, rev] = await Promise.all([
+        fetchPublicMenuItemApi(itemId),
+        reviewsApi.getPublicItemReviews(itemId).catch(() => null),
+      ])
       setSelectedItem(detail)
+      setSelectedItemReviews(rev)
     } catch (err) {
       setErrorMsg(
         err instanceof ApiError ? err.message : 'تعذّر تحميل تفاصيل الصنف',
@@ -97,28 +149,182 @@ export default function PublicMenuPage() {
     }
   }
 
+  const handleAddItemToCart = (
+    item: {
+      id: string
+      nameAr: string
+      price: number
+      imageUrl: string | null
+      prepTimeMinutes: number
+    },
+    recMeta?: RecommendedMenuItem,
+  ) => {
+    const next = addToSharedCart({
+      menuItemId: item.id,
+      nameAr: item.nameAr,
+      unitPrice: item.price,
+      imageUrl: item.imageUrl,
+      prepTimeMinutes: item.prepTimeMinutes,
+    })
+    setCartCount(next.reduce((sum, x) => sum + x.quantity, 0))
+    setCartToast(`تمت إضافة "${item.nameAr}" إلى السلة.`)
+
+    if (user && recMeta) {
+      void recommendationsApi
+        .recordEvent({
+          menuItemId: recMeta.menuItemId,
+          eventType: 'added_to_cart',
+          strategy: recMeta.strategy,
+          score: recMeta.score,
+          rankPosition: recMeta.rankPosition,
+        })
+        .catch(() => undefined)
+    }
+  }
+
   return (
     <div className="workspace-container" dir="rtl">
+      <section className="page-hero">
+        <div>
+          <span className="hero-eyebrow">قائمة الطعام الحية</span>
+          <h1>تذوّق أشهى الأطباق المُحضّرة طازجاً</h1>
+          <p>
+            تُعرض الأصناف المتوفرة فعلياً في المطبخ الآن مع المكونات التفصيلية،
+            زمن التحضير، مسببات الحساسية، وتقييمات ضيوفنا.
+          </p>
+        </div>
+        <div className="inline-actions">
+          {canOrder ? (
+            <AppLink to="/orders/new" className="btn btn-gold">
+              سلة الطلب ({cartCount})
+            </AppLink>
+          ) : (
+            <AppLink to="/login?redirect=%2Forders%2Fnew" className="btn btn-gold">
+              سجّل الدخول للطلب الآن
+            </AppLink>
+          )}
+          {user?.role === 'customer' && (
+            <AppLink
+              to="/reservations/new"
+              className="btn btn-secondary"
+              style={{
+                background: 'rgba(255,255,255,0.12)',
+                color: '#fff',
+                borderColor: 'rgba(255,255,255,0.28)',
+              }}
+            >
+              احجز طاولة
+            </AppLink>
+          )}
+        </div>
+      </section>
+
+      {cartToast && (
+        <div className="alert-banner alert-success" role="status">
+          <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
+            <span>{cartToast}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() =>
+                navigateTo(canOrder ? '/orders/new' : '/login?redirect=%2Forders%2Fnew')
+              }
+            >
+              {canOrder ? 'افتح السلة وإتمام الطلب' : 'سجّل الدخول لإكمال الطلب'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* توصيات مخصصة للزبون أو الأكثر طلباً للزوار */}
+      {recs && recs.items.length > 0 && (
+        <section className="surface-card">
+          <div className="surface-header" style={{ marginBottom: '0.85rem' }}>
+            <div>
+              <h2 style={{ margin: 0 }}>
+                {recs.mode === 'personalized'
+                  ? 'مقترح خصيصاً لك ★'
+                  : 'الأكثر طلباً لدى ضيوفنا ★'}
+              </h2>
+              <p className="muted-text" style={{ margin: 0, fontSize: '0.85rem' }}>
+                {recs.mode === 'personalized'
+                  ? 'اختيارات مخصّصة وفق تفضيلاتك وطلباتك السابقة مع ضمان توفر المكونات الآن.'
+                  : 'أطباقنا المفضلة والمتوفرة فوراً في المطبخ.'}
+              </p>
+            </div>
+            <span className="badge badge-gold">
+              {recs.mode === 'personalized' ? 'توصية ذكية لك' : 'الأكثر طلباً'}
+            </span>
+          </div>
+          <div className="recs-strip-grid">
+            {recs.items.map((item) => (
+              <article key={item.menuItemId} className="rec-card">
+                <div className="dish-title-row">
+                  <div>
+                    <h3 className="dish-title">{item.nameAr}</h3>
+                    <div className="field-hint">{item.categoryNameAr}</div>
+                  </div>
+                  <span className="dish-price">
+                    {formatCurrencyAmount(item.price)}
+                  </span>
+                </div>
+                <p className="dish-desc" style={{ color: 'var(--forest-800)', fontWeight: 600 }}>
+                  {item.reasonAr}
+                </p>
+                <div className="dish-meta-row" style={{ paddingTop: '0.2rem' }}>
+                  <StarRatingDisplay
+                    rating={item.averageRating}
+                    count={item.ratingsCount}
+                  />
+                  <span>• {item.prepTimeMinutes} د</span>
+                </div>
+                <div className="inline-actions" style={{ marginTop: '0.4rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    style={{ flex: 1 }}
+                    onClick={() =>
+                      handleAddItemToCart(
+                        {
+                          id: item.menuItemId,
+                          nameAr: item.nameAr,
+                          price: item.price,
+                          imageUrl: item.imageUrl,
+                          prepTimeMinutes: item.prepTimeMinutes,
+                        },
+                        item,
+                      )
+                    }
+                  >
+                    + أضف للسلة
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-secondary"
+                    onClick={() => void handleOpenDetail(item.menuItemId)}
+                  >
+                    التفاصيل
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
       <section className="surface-card">
         <div className="surface-header">
           <div>
-            <h1>قائمة الطعام والمشروبات</h1>
-            <p className="muted-text" style={{ marginBottom: 0 }}>
-              تُعرض هنا الأصناف المتاحة والنشطة حصراً مع زمن التحضير ومسببات الحساسية.
+            <h2 style={{ margin: 0 }}>تصفح جميع الأصناف المتاحة</h2>
+            <p className="muted-text" style={{ margin: 0, fontSize: '0.86rem' }}>
+              يمكنك البحث بالاسم أو التصفية حسب الفئة والسعر الأقصى.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            {catalog && (
-              <span className="role-pill pill-brand">
-                {catalog.total} صنف متاح
-              </span>
-            )}
-            {canOrder && (
-              <AppLink to="/orders/new" className="btn btn-sm btn-primary">
-                اطلب الآن / افتح السلة
-              </AppLink>
-            )}
-          </div>
+          {catalog && (
+            <span className="badge badge-brand">
+              {catalog.total} صنف متاح
+            </span>
+          )}
         </div>
 
         <form className="filter-toolbar" onSubmit={handleSearchSubmit}>
@@ -139,7 +345,7 @@ export default function PublicMenuPage() {
             value={maxPriceInput}
             onChange={(e) => setMaxPriceInput(e.target.value)}
           />
-          <label className="inline-controls" style={{ fontSize: '0.9rem' }}>
+          <label className="checkbox-row">
             <input
               type="checkbox"
               checked={featuredOnly}
@@ -149,27 +355,18 @@ export default function PublicMenuPage() {
                 setFeaturedOnly(e.target.checked)
               }}
             />
-            الأصناف المميزة فقط
+            <span>الأصناف المميزة فقط</span>
           </label>
           <button type="submit" className="btn btn-primary">
             بحث وتصفية
           </button>
-          {(appliedSearch || selectedCategoryId || featuredOnly || appliedMaxPrice) && (
+          {hasActiveFilters && (
             <button
               type="button"
-              className="btn btn-outline"
-              onClick={() => {
-                setIsLoading(true)
-                setSearchInput('')
-                setAppliedSearch('')
-                setMaxPriceInput('')
-                setAppliedMaxPrice(undefined)
-                setSelectedCategoryId('')
-                setFeaturedOnly(false)
-                setPage(1)
-              }}
+              className="btn btn-secondary"
+              onClick={handleResetFilters}
             >
-              إعادة ضبط
+              إعادة ضبط الفلاتر
             </button>
           )}
         </form>
@@ -214,8 +411,25 @@ export default function PublicMenuPage() {
           <p className="muted-text">جارٍ تحميل الأصناف المتاحة…</p>
         ) : !catalog || catalog.items.length === 0 ? (
           <div className="empty-state-box">
-            <h3>لا توجد أصناف مطابقة حالياً</h3>
-            <p>جرّب تعديل معايير البحث أو اختيار فئة طعام أخرى.</p>
+            <h3>
+              {hasActiveFilters
+                ? 'لا توجد أصناف مطابقة لمعايير البحث'
+                : 'القائمة قيد الإعداد حالياً'}
+            </h3>
+            <p>
+              {hasActiveFilters
+                ? 'جرّب تعديل كلمات البحث أو إلغاء التصفية لعرض جميع الأطباق المتوفرة.'
+                : 'لم تُنشر أصناف متاحة للطلب في قاعدة البيانات بعد؛ ستظهر الأطباق تلقائياً فور تفعيلها من إدارة القائمة.'}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleResetFilters}
+              >
+                عرض جميع الأصناف
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -231,11 +445,11 @@ export default function PublicMenuPage() {
                       </span>
                     )}
                     <div className="dish-badges-overlay">
-                      <span className="role-pill pill-neutral">
+                      <span className="badge badge-neutral">
                         {item.categoryNameAr}
                       </span>
                       {item.isFeatured && (
-                        <span className="role-pill pill-brand">صنف مميز</span>
+                        <span className="badge badge-gold">مميز</span>
                       )}
                     </div>
                   </div>
@@ -243,13 +457,13 @@ export default function PublicMenuPage() {
                   <div className="dish-body">
                     <div className="dish-title-row">
                       <div>
-                        <h2 className="dish-title">{item.nameAr}</h2>
+                        <h3 className="dish-title">{item.nameAr}</h3>
                         {item.nameEn && (
                           <div className="field-hint ltr-input">{item.nameEn}</div>
                         )}
                       </div>
                       <span className="dish-price">
-                        {item.price.toFixed(2)} ر.س
+                        {formatCurrencyAmount(item.price)}
                       </span>
                     </div>
 
@@ -266,32 +480,41 @@ export default function PublicMenuPage() {
                         ))}
                         {item.allergens.map((alg) => (
                           <span key={alg} className="allergen-chip">
-                            تنبيه حساسية: {alg}
+                            حساسية: {alg}
                           </span>
                         ))}
                       </div>
                     )}
 
                     <div className="dish-meta-row">
-                      <span>التحضير: {item.prepTimeMinutes} دقيقة</span>
+                      <span>⏱ {item.prepTimeMinutes} دقيقة</span>
                       {item.calories !== null && (
                         <span>• {item.calories} سعرة</span>
                       )}
-                      {item.ratingsCount > 0 && (
-                        <span>
-                          • ★ {item.averageRating.toFixed(1)} ({item.ratingsCount})
-                        </span>
-                      )}
+                      <StarRatingDisplay
+                        rating={item.averageRating}
+                        count={item.ratingsCount}
+                      />
                     </div>
 
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      disabled={isDetailLoading}
-                      onClick={() => void handleOpenDetail(item.id)}
-                    >
-                      عرض تفاصيل الطبق
-                    </button>
+                    <div className="inline-actions" style={{ marginTop: '0.4rem' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ flex: 1 }}
+                        onClick={() => handleAddItemToCart(item)}
+                      >
+                        + أضف إلى السلة
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        disabled={isDetailLoading}
+                        onClick={() => void handleOpenDetail(item.id)}
+                      >
+                        التفاصيل
+                      </button>
+                    </div>
                   </div>
                 </article>
               ))}
@@ -306,7 +529,7 @@ export default function PublicMenuPage() {
                 <div className="inline-controls">
                   <button
                     type="button"
-                    className="btn btn-sm btn-outline"
+                    className="btn btn-sm btn-secondary"
                     disabled={catalog.page <= 1}
                     onClick={() => {
                       setIsLoading(true)
@@ -317,7 +540,7 @@ export default function PublicMenuPage() {
                   </button>
                   <button
                     type="button"
-                    className="btn btn-sm btn-outline"
+                    className="btn btn-sm btn-secondary"
                     disabled={catalog.page >= catalog.totalPages}
                     onClick={() => {
                       setIsLoading(true)
@@ -333,6 +556,7 @@ export default function PublicMenuPage() {
         )}
       </section>
 
+      {/* نافذة تفاصيل الطبق الكاملة (المكونات + التقييمات + الإضافة للسلة) */}
       {selectedItem && (
         <div
           className="modal-backdrop"
@@ -340,8 +564,8 @@ export default function PublicMenuPage() {
           aria-modal="true"
           onClick={() => setSelectedItem(null)}
         >
-          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
-            <div className="surface-header">
+          <div className="modal-panel stack-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="surface-header" style={{ marginBottom: 0 }}>
               <div>
                 <h2 style={{ margin: 0 }}>{selectedItem.nameAr}</h2>
                 {selectedItem.nameEn && (
@@ -349,7 +573,7 @@ export default function PublicMenuPage() {
                 )}
               </div>
               <span className="dish-price">
-                {selectedItem.price.toFixed(2)} ر.س
+                {formatCurrencyAmount(selectedItem.price)}
               </span>
             </div>
 
@@ -359,41 +583,95 @@ export default function PublicMenuPage() {
                 alt={selectedItem.nameAr}
                 style={{
                   width: '100%',
-                  maxHeight: '240px',
+                  maxHeight: '230px',
                   objectFit: 'cover',
-                  borderRadius: '10px',
-                  marginBottom: '1rem',
+                  borderRadius: 'var(--radius-md)',
                 }}
               />
             )}
 
-            <p>{selectedItem.descriptionAr || 'لا يوجد وصف إضافي لهذا الطبق.'}</p>
+            <p style={{ margin: 0 }}>
+              {selectedItem.descriptionAr || 'طبق محضّر طازجاً بعناية من مطبخنا.'}
+            </p>
 
-            <div className="inline-controls" style={{ marginBottom: '0.85rem' }}>
-              <span className="role-pill pill-brand">
+            <div className="inline-controls">
+              <span className="badge badge-brand">
                 الفئة: {selectedItem.categoryNameAr}
               </span>
-              <span className="role-pill pill-neutral">
-                زمن التحضير: {selectedItem.prepTimeMinutes} دقيقة
+              <span className="badge badge-neutral">
+                التحضير: {selectedItem.prepTimeMinutes} دقيقة
               </span>
               {selectedItem.calories !== null && (
-                <span className="role-pill pill-neutral">
+                <span className="badge badge-neutral">
                   {selectedItem.calories} سعرة حرارية
                 </span>
               )}
+              <StarRatingDisplay
+                rating={selectedItem.averageRating}
+                count={selectedItem.ratingsCount}
+              />
             </div>
 
+            {selectedItem.ingredients && selectedItem.ingredients.length > 0 && (
+              <div className="detail-drawer-panel" style={{ marginTop: 0 }}>
+                <h3 style={{ marginTop: 0, fontSize: '0.96rem' }}>
+                  المكونات الأساسية للطبق
+                </h3>
+                <div className="tag-list">
+                  {selectedItem.ingredients.map((ing) => (
+                    <span key={ing.id} className="tag-chip">
+                      {ing.nameAr}
+                      {ing.isOptional ? ' (اختياري)' : ''}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {selectedItem.allergens.length > 0 && (
-              <div className="alert-banner alert-warning">
+              <div className="alert-banner alert-warning" style={{ marginBottom: 0 }}>
                 <strong>تنبيه مسببات الحساسية:</strong>{' '}
                 {selectedItem.allergens.join('، ')}
               </div>
             )}
 
-            <div className="form-actions">
+            {selectedItemReviews && selectedItemReviews.reviews.length > 0 && (
+              <div className="stack-sm">
+                <h3 style={{ margin: 0, fontSize: '0.96rem' }}>
+                  آراء الضيوف ({selectedItemReviews.ratingsCount})
+                </h3>
+                {selectedItemReviews.reviews.slice(0, 3).map((r) => (
+                  <div key={r.id} className="inventory-alert-card">
+                    <div>
+                      <div className="inline-actions">
+                        <strong>{r.reviewerFirstName}</strong>
+                        <StarRatingDisplay rating={r.rating} />
+                      </div>
+                      {r.comment && (
+                        <p style={{ margin: '0.25rem 0 0', fontSize: '0.86rem' }}>
+                          {r.comment}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="form-actions" style={{ justifyContent: 'space-between' }}>
               <button
                 type="button"
                 className="btn btn-primary"
+                onClick={() => {
+                  handleAddItemToCart(selectedItem)
+                  setSelectedItem(null)
+                }}
+              >
+                + أضف الطبق إلى السلة
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
                 onClick={() => setSelectedItem(null)}
               >
                 إغلاق

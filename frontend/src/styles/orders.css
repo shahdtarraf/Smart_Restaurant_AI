@@ -1,30 +1,32 @@
-/* تنسيقات المرحلة 6 — إدارة الطلبات، سلة التسوق POS، وشاشة المطبخ الحية KDS (Responsive RTL) */
+/* ============================================================================
+ * Orders, POS Cart & Smart Kitchen Display System (KDS) — Design System Harmonized
+ * ============================================================================ */
 
 .pos-layout-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(330px, 1fr);
   gap: 1.25rem;
   align-items: start;
 }
 
 .cart-sticky-panel {
   position: sticky;
-  top: 5rem;
+  top: 5.25rem;
 }
 
 .cart-line-card {
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 0.75rem 0.85rem;
-  background: #f8fafc;
+  border-radius: var(--radius-md);
+  padding: 0.8rem 0.9rem;
+  background: var(--cream-50);
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.55rem;
 }
 
 .cart-line-card.has-shortage {
   border-color: var(--danger);
-  background: #fff5f5;
+  background: var(--danger-soft);
 }
 
 .cart-line-header {
@@ -37,31 +39,32 @@
 .qty-stepper {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
 }
 
 .qty-stepper button {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   border-radius: 8px;
-  border: 1px solid var(--border-subtle);
-  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--forest-900);
   font-weight: 800;
   cursor: pointer;
 }
 
 .qty-stepper button:hover {
-  border-color: var(--brand-primary);
-  color: var(--brand-primary);
+  border-color: var(--forest-900);
+  background: var(--forest-50);
 }
 
 .order-totals-box {
-  border-top: 1px dashed var(--border-subtle);
-  padding-top: 0.85rem;
-  margin-top: 0.85rem;
+  border-top: 1px dashed var(--border-strong);
+  padding-top: 0.9rem;
+  margin-top: 0.9rem;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.45rem;
   font-size: 0.92rem;
 }
 
@@ -72,84 +75,86 @@
 }
 
 .order-totals-row.grand-total {
-  font-size: 1.1rem;
+  font-size: 1.12rem;
   font-weight: 800;
-  color: var(--brand-primary);
-  padding-top: 0.4rem;
+  color: var(--forest-900);
+  padding-top: 0.45rem;
   border-top: 1px solid var(--border-subtle);
 }
 
-/* شارات حالات الطلب والـ SLA */
+/* Order Status & SLA Pills */
 .order-status-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  padding: 0.22rem 0.65rem;
-  border-radius: 999px;
+  padding: 0.22rem 0.68rem;
+  border-radius: var(--radius-pill);
   font-size: 0.78rem;
   font-weight: 700;
   white-space: nowrap;
 }
 
 .order-status-pending {
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fde68a;
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
 }
 
 .order-status-confirmed {
-  background: #e0f2fe;
-  color: #075985;
-  border: 1px solid #bae6fd;
+  background: var(--info-soft);
+  color: var(--info);
+  border: 1px solid var(--info-border);
 }
 
 .order-status-preparing {
-  background: #ede9fe;
-  color: #5b21b6;
-  border: 1px solid #ddd6fe;
+  background: var(--gold-100);
+  color: var(--gold-700);
+  border: 1px solid var(--gold-200);
 }
 
 .order-status-ready {
-  background: #dcfce7;
-  color: #166534;
-  border: 1px solid #bbf7d0;
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid var(--success-border);
 }
 
 .order-status-served {
-  background: #ccfbf1;
-  color: #115e59;
-  border: 1px solid #99f6e4;
+  background: var(--forest-100);
+  color: var(--forest-900);
+  border: 1px solid var(--sage-200);
 }
 
 .order-status-completed {
-  background: #f1f5f9;
-  color: #334155;
-  border: 1px solid #cbd5e1;
+  background: var(--cream-200);
+  color: var(--charcoal-700);
+  border: 1px solid var(--border-strong);
 }
 
 .order-status-cancelled {
-  background: #fee2e2;
-  color: #991b1b;
-  border: 1px solid #fecaca;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid var(--danger-border);
 }
 
 .sla-pill-on_time {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid var(--success-border);
 }
 
 .sla-pill-warning {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
 }
 
 .sla-pill-delayed {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--danger);
+  color: #ffffff;
   font-weight: 800;
 }
 
-/* خط سير مراحل الطلب */
+/* Lifecycle Stepper */
 .order-stepper {
   display: flex;
   flex-wrap: wrap;
@@ -160,55 +165,57 @@
 .order-step-item {
   flex: 1 1 115px;
   border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 0.55rem 0.7rem;
-  background: #f8fafc;
-  font-size: 0.82rem;
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.75rem;
+  background: var(--cream-50);
+  font-size: 0.84rem;
   text-align: center;
   color: var(--text-muted);
+  font-weight: 600;
 }
 
 .order-step-item.done {
-  background: #f0fdfa;
-  border-color: var(--brand-primary);
-  color: var(--brand-primary);
+  background: var(--forest-100);
+  border-color: var(--sage-500);
+  color: var(--forest-900);
   font-weight: 700;
 }
 
 .order-step-item.current {
-  background: var(--brand-primary);
-  border-color: var(--brand-primary);
+  background: var(--forest-900);
+  border-color: var(--forest-900);
   color: #ffffff;
   font-weight: 800;
+  box-shadow: 0 3px 10px rgba(22, 56, 44, 0.22);
 }
 
-/* شاشة المطبخ الحية (KDS) */
+/* KDS Live Display */
 .kds-live-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.3rem 0.75rem;
-  border-radius: 999px;
+  padding: 0.34rem 0.8rem;
+  border-radius: var(--radius-pill);
   font-size: 0.8rem;
   font-weight: 700;
 }
 
 .kds-live-connected {
-  background: #dcfce7;
-  color: #166534;
-  border: 1px solid #86efac;
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid var(--success-border);
 }
 
 .kds-live-reconnecting {
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid #fde047;
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
 }
 
 .kds-live-polling_fallback {
-  background: #e0f2fe;
-  color: #075985;
-  border: 1px solid #7dd3fc;
+  background: var(--info-soft);
+  color: var(--info);
+  border: 1px solid var(--info-border);
 }
 
 .kds-live-dot {
@@ -221,41 +228,43 @@
 
 .kds-tickets-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(355px, 1fr));
+  gap: 1.15rem;
   align-items: start;
 }
 
 .kds-ticket {
   background: var(--bg-surface);
   border: 2px solid var(--border-subtle);
-  border-radius: 14px;
-  padding: 1rem 1.1rem;
+  border-radius: var(--radius-lg);
+  padding: 1.15rem 1.2rem;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+  gap: 0.85rem;
+  box-shadow: var(--shadow-sm);
 }
 
 .kds-ticket.ticket-pending {
-  border-top: 5px solid #d97706;
+  border-top: 6px solid var(--warning);
 }
 
 .kds-ticket.ticket-confirmed {
-  border-top: 5px solid #0284c7;
+  border-top: 6px solid var(--info);
 }
 
 .kds-ticket.ticket-preparing {
-  border-top: 5px solid #7c3aed;
+  border-top: 6px solid var(--gold-500);
 }
 
 .kds-ticket.ticket-ready {
-  border-top: 5px solid #16a34a;
+  border-top: 6px solid var(--success);
 }
 
 .kds-ticket.ticket-delayed {
-  border-color: #dc2626;
-  background: #fffafa;
+  border-color: var(--danger);
+  border-top: 6px solid var(--danger);
+  background: #fff9f9;
+  box-shadow: 0 6px 20px rgba(185, 43, 43, 0.14);
 }
 
 .kds-ticket-head {
@@ -266,73 +275,123 @@
 }
 
 .kds-order-num {
-  font-size: 1.15rem;
+  font-size: 1.25rem;
   font-weight: 800;
   margin: 0;
+  color: var(--forest-950);
   letter-spacing: 0.02em;
 }
 
 .kds-timer-box {
   text-align: left;
-  font-size: 0.85rem;
+  font-size: 0.86rem;
   font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
 }
 
 .kds-items-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.6rem;
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 0.65rem 0;
+  padding: 0.75rem 0;
 }
 
 .kds-item-row {
   display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: var(--cream-50);
+  border: 1px solid var(--border-subtle);
+}
+
+.kds-item-row-top {
+  display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 0.6rem;
-  padding: 0.45rem 0.55rem;
-  border-radius: 8px;
-  background: #f8fafc;
 }
 
 .kds-item-row.item-done {
-  background: #f0fdf4;
-  opacity: 0.85;
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  opacity: 0.9;
 }
 
 .kds-item-qty {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--brand-primary);
+  min-width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--forest-900);
   color: #ffffff;
   font-weight: 800;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+
+.kds-ingredients-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.kds-ing-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.75rem;
+  padding: 0.16rem 0.5rem;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--charcoal-700);
+}
+
+.kds-ing-chip--low {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.kds-ing-chip--critical,
+.kds-ing-chip--out_of_stock {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 700;
 }
 
 .kds-note-banner {
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  color: #92400e;
-  border-radius: 8px;
-  padding: 0.45rem 0.65rem;
-  font-size: 0.84rem;
-  font-weight: 600;
+  background: var(--gold-100);
+  border: 1px solid var(--gold-200);
+  color: var(--gold-700);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.75rem;
+  font-size: 0.86rem;
+  font-weight: 700;
 }
 
 .kds-ticket-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.5rem;
 }
 
 .kds-ticket-actions .btn {
   flex: 1 1 auto;
+  padding: 0.68rem 1rem;
+  font-size: 0.92rem;
 }
 
 @media (max-width: 960px) {

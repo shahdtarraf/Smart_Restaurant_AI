@@ -79,6 +79,10 @@ export default function AutomationCenterPage() {
       | 'low_stock'
       | 'delayed_orders'
       | 'upcoming_reservations'
+      | 'reservation_no_shows'
+      | 'waitlist_expiries'
+      | 'unread_notifications'
+      | 'failed_notifications'
       | 'daily_summary',
   ) => {
     setRunningCheck(checkType)
@@ -189,6 +193,10 @@ export default function AutomationCenterPage() {
                   ['low_stock', 'فحص انخفاض ونفاد المخزون'],
                   ['delayed_orders', 'فحص الطلبات المتأخرة عن SLA'],
                   ['upcoming_reservations', 'فحص تذكيرات الحجوزات القادمة'],
+                  ['reservation_no_shows', 'معالجة عدم الحضور وترقية الانتظار'],
+                  ['waitlist_expiries', 'إنهاء مهل قائمة الانتظار المنتهية'],
+                  ['unread_notifications', 'تذكير الإشعارات غير المقروءة (+60 د)'],
+                  ['failed_notifications', 'إعادة محاولة الإشعارات الفاشلة'],
                   ['daily_summary', 'إصدار وإرسال الملخص اليومي'],
                 ] as const
               ).map(([key, label]) => (

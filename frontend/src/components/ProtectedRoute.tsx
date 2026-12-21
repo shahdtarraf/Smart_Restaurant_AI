@@ -60,9 +60,19 @@ export default function ProtectedRoute({
               'هذا الحساب غير مؤهل للوصول إلى النظام في الوقت الحالي.'}
           </p>
           {formattedLockTime && (
-            <p className="lockout-timer">
-              ينتهي القفل الأمني المؤقت في: <strong>{formattedLockTime}</strong>
-            </p>
+            <>
+              <p className="lockout-timer">
+                ينتهي القفل الأمني المؤقت في: <strong>{formattedLockTime}</strong>
+              </p>
+              <div className="support-help-box">
+                للمساعدة الفورية أو فك القفل قبل انتهاء المدة، تواصل مع مدير
+                المطعم أو استخدم خيار{' '}
+                <AppLink to="/forgot-password">
+                  <strong>استعادة كلمة المرور</strong>
+                </AppLink>
+                .
+              </div>
+            </>
           )}
           <div className="form-actions">
             <AppLink to="/login" className="btn btn-primary">

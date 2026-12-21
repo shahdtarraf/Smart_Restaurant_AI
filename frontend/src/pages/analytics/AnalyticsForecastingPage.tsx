@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
+import {
+  ProgressGauge,
+  ResponsiveAreaChart,
+  ResponsiveBarChart,
+} from '../../components/ui/Charts'
 import { ApiError } from '../../services/api'
 import { analyticsApi } from '../../services/phase8Service'
 import type {
@@ -14,88 +19,6 @@ function formatMoney(n: number | null | undefined, cur: string): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })} ${cur}`
-}
-
-function SimpleBarChart(props: {
-  items: Array<{ label: string; value: number; subLabel?: string }>
-  currencyCode?: string
-  barColor?: string
-}) {
-  if (props.items.length === 0) {
-    return (
-      <p className="muted-text">لا توجد بيانات زمنية لعرضها في هذا النطاق.</p>
-    )
-  }
-
-  const maxVal = Math.max(1, ...props.items.map((i) => i.value))
-  const width = Math.max(520, props.items.length * 52)
-  const height = 220
-  const padTop = 22
-  const padBottom = 46
-  const chartH = height - padTop - padBottom
-  const barW = Math.max(18, Math.min(36, Math.floor(width / props.items.length) - 12))
-
-  return (
-    <div className="chart-box">
-      <svg
-        className="chart-svg"
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label="رسم بياني للاتجاهات"
-      >
-        {props.items.map((item, idx) => {
-          const x = 18 + idx * (barW + 14)
-          const h = Math.max(3, (item.value / maxVal) * chartH)
-          const y = padTop + chartH - h
-          return (
-            <g key={`${item.label}-${idx}`}>
-              <rect
-                x={x}
-                y={y}
-                width={barW}
-                height={h}
-                rx={4}
-                fill={props.barColor ?? '#0f766e'}
-              >
-                <title>
-                  {`${item.label}: ${item.value.toLocaleString('en-US')}${props.currencyCode ? ` ${props.currencyCode}` : ''}`}
-                </title>
-              </rect>
-              <text
-                x={x + barW / 2}
-                y={y - 5}
-                textAnchor="middle"
-                fontSize="10"
-                fill="#0f172a"
-              >
-                {Math.round(item.value)}
-              </text>
-              <text
-                x={x + barW / 2}
-                y={height - 24}
-                textAnchor="middle"
-                fontSize="9.5"
-                fill="#475569"
-              >
-                {item.label.slice(-5)}
-              </text>
-              {item.subLabel && (
-                <text
-                  x={x + barW / 2}
-                  y={height - 10}
-                  textAnchor="middle"
-                  fontSize="8.5"
-                  fill="#64748b"
-                >
-                  {item.subLabel}
-                </text>
-              )}
-            </g>
-          )
-        })}
-      </svg>
-    </div>
-  )
 }
 
 export default function AnalyticsForecastingPage() {
@@ -405,16 +328,31 @@ export default function AnalyticsForecastingPage() {
             </div>
           </div>
 
-          <div className="card">
-            <h2 style={{ marginTop: 0 }}>اتجاه مبيعات الطلبات</h2>
-            <SimpleBarChart
-              currencyCode={cur}
-              items={overview.sales.trends.map((t) => ({
-                label: t.bucket,
-                value: t.grossOrderSales,
-                subLabel: `${t.ordersCount} طلب`,
-              }))}
-            />
+          <div className="grid-2">
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>اتجاه مبيعات الطلبات</h2>
+              <ResponsiveAreaChart
+                valueSuffix={cur}
+                data={overview.sales.trends.map((t) => ({
+                  label: t.bucket,
+                  value: t.grossOrderSales,
+                  hint: `${t.ordersCount} طلب`,
+                }))}
+              />
+            </div>
+
+            <div className="card">
+              <h2 style={{ marginTop: 0 }}>ساعات الذروة التشغيلية (Peak Hours)</h2>
+              <ResponsiveBarChart
+                valueSuffix="طلب"
+                data={(overview.sales.peakHours ?? []).map((h) => ({
+                  label: `${String(h.hour).padStart(2, '0')}:00`,
+                  value: h.ordersCount,
+                  hint: formatMoney(h.grossSales, cur),
+                }))}
+                emptyText="لا توجد بيانات ساعات ذروة مسجلة في هذا النطاق."
+              />
+            </div>
           </div>
 
           <div className="card">
@@ -635,6 +573,41 @@ export default function AnalyticsForecastingPage() {
             </div>
           </div>
 
+          {(overview.customerSatisfaction || overview.kitchenWorkload) && (
+            <div className="grid-2">
+              {overview.customerSatisfaction && (
+                <div className="card stack-sm">
+                  <h2 style={{ marginTop: 0 }}>مؤشر رضا الزبائن وتحليل المشاعر</h2>
+                  <ProgressGauge
+                    label={`نسبة الرضا العام (${overview.customerSatisfaction.totalReviews} تقييم)`}
+                    percent={overview.customerSatisfaction.satisfactionPct}
+                    tone="gold"
+                  />
+                  <div className="inline-actions" style={{ justifyContent: 'space-between', fontSize: '0.88rem' }}>
+                    <span>متوسط التقييم: <strong>{overview.customerSatisfaction.avgOverallRating.toFixed(1)} / 5 ★</strong></span>
+                    <span>متوسط الخدمة: <strong>{overview.customerSatisfaction.avgServiceRating.toFixed(1)} / 5 ★</strong></span>
+                    <span>تقييمات سلبية: <strong>{overview.customerSatisfaction.negativeCount}</strong></span>
+                  </div>
+                </div>
+              )}
+              {overview.kitchenWorkload && (
+                <div className="card stack-sm">
+                  <h2 style={{ marginTop: 0 }}>أداء المطبخ وعبء العمل اللحظي</h2>
+                  <ProgressGauge
+                    label="نسبة الإنجاز ضمن SLA"
+                    percent={overview.kitchenWorkload.onTimeRatePct}
+                    tone={overview.kitchenWorkload.onTimeRatePct >= 85 ? 'success' : 'warning'}
+                  />
+                  <ProgressGauge
+                    label={`إشغال طاقة المطبخ (${overview.kitchenWorkload.activeOrdersCount}/${overview.kitchenWorkload.capacityLimit})`}
+                    percent={overview.kitchenWorkload.utilizationPct}
+                    tone={overview.kitchenWorkload.utilizationPct >= 80 ? 'danger' : 'brand'}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="card">
             <h2 style={{ marginTop: 0 }}>توزيع وسائل الدفع</h2>
             <div className="table-scroll">
@@ -724,13 +697,14 @@ export default function AnalyticsForecastingPage() {
           {demandForecast.forecastAvailable && (
             <div className="card">
               <h2 style={{ marginTop: 0 }}>توقعات المبيعات اليومية القادمة</h2>
-              <SimpleBarChart
-                currencyCode={cur}
-                barColor="#0284c7"
-                items={demandForecast.salesForecast.points.map((p) => ({
+              <ResponsiveBarChart
+                valueSuffix={cur}
+                barColor="#16382c"
+                accentColor="#c69c4b"
+                data={demandForecast.salesForecast.points.map((p) => ({
                   label: p.date,
                   value: p.forecastValue,
-                  subLabel: p.dayLabelAr,
+                  hint: p.dayLabelAr,
                 }))}
               />
             </div>

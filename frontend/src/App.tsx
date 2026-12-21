@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import AppNavbar from './components/AppNavbar'
+import AppShell from './components/AppShell'
 import ProtectedRoute from './components/ProtectedRoute'
 import AuthProvider from './context/AuthProvider'
 import { useAuth } from './context/useAuth'
@@ -9,7 +9,6 @@ import ProfilePage from './pages/auth/ProfilePage'
 import RegisterPage from './pages/auth/RegisterPage'
 import ResetPasswordPage from './pages/auth/ResetPasswordPage'
 import HealthPage from './pages/HealthPage'
-import RoleWorkspacePage from './pages/workspaces/RoleWorkspacePage'
 import AppLink from './router/AppLink'
 import { navigateTo, useLocationPath } from './router/navigation'
 import './styles/auth.css'
@@ -20,6 +19,21 @@ import './styles/phase7.css'
 import './styles/phase8.css'
 import { ROLE_HOME_PATH } from './types/auth'
 
+const OwnerDashboardPage = lazy(
+  () => import('./pages/dashboards/OwnerDashboardPage'),
+)
+const ManagerDashboardPage = lazy(
+  () => import('./pages/dashboards/ManagerDashboardPage'),
+)
+const CustomerPortalPage = lazy(
+  () => import('./pages/dashboards/CustomerPortalPage'),
+)
+const ReceptionDashboardPage = lazy(
+  () => import('./pages/dashboards/ReceptionDashboardPage'),
+)
+const KitchenWorkspacePage = lazy(
+  () => import('./pages/dashboards/KitchenWorkspacePage'),
+)
 const PublicMenuPage = lazy(() => import('./pages/menu/PublicMenuPage'))
 const MenuDashboardPage = lazy(() => import('./pages/menu/MenuDashboardPage'))
 const CategoriesManagementPage = lazy(
@@ -131,7 +145,7 @@ function HomeRedirect() {
     if (user && user.accountStatus === 'active') {
       navigateTo(ROLE_HOME_PATH[user.role], { replace: true })
     } else {
-      navigateTo('/login', { replace: true })
+      navigateTo('/menu', { replace: true })
     }
   }, [user, isInitializing])
 
@@ -536,7 +550,11 @@ function AppRoutes() {
     case '/reset-password':
       return <ResetPasswordPage />
     case '/health':
-      return <HealthPage />
+      return (
+        <ProtectedRoute allowedRoles={['manager', 'owner']}>
+          <HealthPage />
+        </ProtectedRoute>
+      )
     case '/profile':
       return (
         <ProtectedRoute>
@@ -546,68 +564,37 @@ function AppRoutes() {
     case '/workspace/customer':
       return (
         <ProtectedRoute allowedRoles={['customer']}>
-          <RoleWorkspacePage
-            key={pathname}
-            endpoint="customer"
-            headingAr="بوابة الزبون الذكية"
-            descriptionAr="مرحباً بك في مساحتك الشخصية المعتمدة لدور الزبون؛ جميع بياناتك وتفضيلاتك معزولة ومحمية بسياسات RLS."
-          />
+          <CustomerPortalPage />
         </ProtectedRoute>
       )
     case '/workspace/reception':
       return (
         <ProtectedRoute allowedRoles={['receptionist', 'manager', 'owner']}>
-          <RoleWorkspacePage
-            key={pathname}
-            endpoint="front-desk"
-            headingAr="لوحة الاستقبال وخدمة الصالة"
-            descriptionAr="مساحة عمل موظفي الاستقبال والإدارة لمتابعة الزبائن وخدمة الصالة."
-            showCustomerDirectory
-          />
+          <ReceptionDashboardPage />
         </ProtectedRoute>
       )
     case '/workspace/kitchen':
       return (
         <ProtectedRoute allowedRoles={['kitchen_staff', 'manager', 'owner']}>
-          <RoleWorkspacePage
-            key={pathname}
-            endpoint="kitchen"
-            headingAr="مساحة عمليات طاقم المطبخ"
-            descriptionAr="مساحة محمية لطاقم المطبخ والإدارة التشغيلية."
-          />
+          <KitchenWorkspacePage />
         </ProtectedRoute>
       )
     case '/workspace/inventory':
       return (
         <ProtectedRoute allowedRoles={['inventory_officer', 'manager', 'owner']}>
-          <RoleWorkspacePage
-            key={pathname}
-            endpoint="inventory"
-            headingAr="مساحة مسؤول المخزون والمستودع"
-            descriptionAr="مساحة محمية لمسؤول المخزون والإدارة لمتابعة المستودع وسلامة المواد."
-          />
+          <InventoryDashboardPage />
         </ProtectedRoute>
       )
     case '/workspace/management':
       return (
         <ProtectedRoute allowedRoles={['manager', 'owner']}>
-          <RoleWorkspacePage
-            key={pathname}
-            endpoint="management"
-            headingAr="لوحة مدير المطعم"
-            descriptionAr="مساحة الإدارة التشغيلية للإشراف على الكوادر والأقسام."
-          />
+          <ManagerDashboardPage />
         </ProtectedRoute>
       )
     case '/workspace/owner':
       return (
         <ProtectedRoute allowedRoles={['owner']}>
-          <RoleWorkspacePage
-            key={pathname}
-            endpoint="executive"
-            headingAr="لوحة مالك المطعم والحوكمة العليا"
-            descriptionAr="أعلى مستوى صلاحيات في المنظومة — تعيين الأدوار الستة وإدارة المديرين والحوكمة الكاملة."
-          />
+          <OwnerDashboardPage />
         </ProtectedRoute>
       )
     case '/admin/users':
@@ -634,20 +621,19 @@ function AppRoutes() {
 export default function App() {
   return (
     <AuthProvider>
-      <div className="app-layout" dir="rtl">
-        <AppNavbar />
-        <main className="app-main">
-          <Suspense
-            fallback={
-              <p className="muted-text" style={{ padding: '1rem 0' }}>
+      <AppShell>
+        <Suspense
+          fallback={
+            <div className="surface-card">
+              <p className="muted-text" style={{ margin: 0 }}>
                 جارٍ تحميل الواجهة…
               </p>
-            }
-          >
-            <AppRoutes />
-          </Suspense>
-        </main>
-      </div>
+            </div>
+          }
+        >
+          <AppRoutes />
+        </Suspense>
+      </AppShell>
     </AuthProvider>
   )
 }

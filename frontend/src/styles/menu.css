@@ -1,82 +1,81 @@
-/* تنسيقات المرحلة 4 — إدارة القائمة والمكونات والوصفات المعيارية (Responsive RTL) */
-
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 1rem;
-}
+/* ============================================================================
+ * Menu, Catalog, Dish Cards & Quick Navigation — Design System Harmonized
+ * ============================================================================ */
 
 .kpi-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 1.15rem 1.25rem;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
+  box-shadow: var(--shadow-xs);
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
 }
 
-.kpi-label {
-  font-size: 0.86rem;
-  color: var(--text-muted);
-  font-weight: 600;
+.kpi-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 4px;
+  height: 100%;
+  background: var(--forest-900);
 }
 
-.kpi-value {
-  font-size: 1.75rem;
-  font-weight: 800;
-  color: var(--text-primary);
-  line-height: 1.2;
-}
-
-.kpi-sub {
-  font-size: 0.8rem;
-  color: var(--text-muted);
+.kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--gold-200);
 }
 
 .quick-nav-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
   gap: 1rem;
 }
 
 .quick-nav-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 1.25rem;
   text-decoration: none;
   color: inherit;
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
-  transition: border-color 0.15s ease, transform 0.15s ease;
+  box-shadow: var(--shadow-xs);
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
 }
 
 .quick-nav-card:hover {
-  border-color: var(--brand-primary);
+  border-color: var(--gold-500);
   transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
 }
 
 .quick-nav-card h3 {
   margin: 0;
-  color: var(--brand-primary);
-  font-size: 1.05rem;
+  color: var(--forest-900);
+  font-size: 1.02rem;
 }
 
 .quick-nav-card p {
   margin: 0;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   color: var(--text-muted);
 }
 
-/* أشرطة البحث والتصفية والترقيم */
 .filter-toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
   align-items: center;
-  margin-bottom: 1rem;
+  margin-bottom: 1.1rem;
 }
 
 .filter-toolbar .field-input,
@@ -90,25 +89,33 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-bottom: 1.1rem;
+  margin-bottom: 1.15rem;
 }
 
 .category-tab {
-  padding: 0.45rem 0.95rem;
-  border-radius: 999px;
+  padding: 0.46rem 1rem;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
-  background: #ffffff;
-  color: var(--text-muted);
+  background: var(--bg-surface);
+  color: var(--charcoal-700);
   font-family: inherit;
-  font-size: 0.88rem;
-  font-weight: 600;
+  font-size: 0.86rem;
+  font-weight: 700;
   cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.category-tab:hover {
+  border-color: var(--forest-800);
+  color: var(--forest-900);
+  background: var(--forest-50);
 }
 
 .category-tab.active {
-  background: var(--brand-primary);
+  background: var(--forest-900);
   color: #ffffff;
-  border-color: var(--brand-primary);
+  border-color: var(--forest-900);
+  box-shadow: 0 2px 6px rgba(22, 56, 44, 0.2);
 }
 
 .pagination-bar {
@@ -117,33 +124,39 @@
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
-  margin-top: 1.2rem;
-  padding-top: 0.9rem;
+  margin-top: 1.25rem;
+  padding-top: 0.95rem;
   border-top: 1px solid var(--border-subtle);
   font-size: 0.9rem;
 }
 
-/* بطاقات عرض الأصناف للزبائن والموظفين */
 .menu-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(275px, 1fr));
-  gap: 1.15rem;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1.25rem;
 }
 
 .dish-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.dish-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--gold-200);
 }
 
 .dish-media {
   position: relative;
   height: 175px;
-  background: linear-gradient(135deg, #f0fdfa 0%, #e2e8f0 100%);
+  background: linear-gradient(135deg, var(--forest-900) 0%, var(--sage-600) 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -157,10 +170,11 @@
 }
 
 .dish-placeholder {
-  font-size: 2rem;
+  font-size: 2.15rem;
   font-weight: 800;
-  color: var(--brand-primary);
-  opacity: 0.7;
+  color: var(--gold-200);
+  opacity: 0.9;
+  letter-spacing: 0.04em;
 }
 
 .dish-badges-overlay {
@@ -173,11 +187,11 @@
 }
 
 .dish-body {
-  padding: 1.05rem;
+  padding: 1.1rem;
   display: flex;
   flex-direction: column;
   flex: 1;
-  gap: 0.5rem;
+  gap: 0.55rem;
 }
 
 .dish-title-row {
@@ -189,14 +203,19 @@
 
 .dish-title {
   margin: 0;
-  font-size: 1.06rem;
-  font-weight: 700;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--charcoal-950);
 }
 
 .dish-price {
   font-weight: 800;
-  color: var(--brand-primary);
-  font-size: 1.05rem;
+  color: var(--forest-900);
+  background: var(--gold-100);
+  border: 1px solid var(--gold-200);
+  padding: 0.15rem 0.55rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.96rem;
   white-space: nowrap;
 }
 
@@ -213,6 +232,7 @@
 .dish-meta-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
   font-size: 0.8rem;
   color: var(--text-muted);
@@ -228,81 +248,66 @@
 
 .tag-chip {
   font-size: 0.76rem;
-  padding: 0.12rem 0.5rem;
-  border-radius: 6px;
-  background: #f1f5f9;
-  color: #334155;
+  padding: 0.14rem 0.55rem;
+  border-radius: var(--radius-pill);
+  background: var(--cream-200);
+  color: var(--charcoal-700);
+  font-weight: 600;
 }
 
 .allergen-chip {
   font-size: 0.76rem;
-  padding: 0.12rem 0.5rem;
-  border-radius: 6px;
+  padding: 0.14rem 0.55rem;
+  border-radius: var(--radius-pill);
   background: var(--warning-soft);
   color: var(--warning);
-  font-weight: 600;
-}
-
-/* الحالة الفارغة والنوافذ المنبثقة */
-.empty-state-box {
-  text-align: center;
-  padding: 2.5rem 1.25rem;
-  border: 1px dashed #cbd5e1;
-  border-radius: 12px;
-  color: var(--text-muted);
-}
-
-.empty-state-box h3 {
-  margin-top: 0;
-  margin-bottom: 0.4rem;
-  color: var(--text-primary);
-}
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.5);
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
+  border: 1px solid var(--warning-border);
+  font-weight: 700;
 }
 
 .modal-panel {
   background: var(--bg-surface);
-  border-radius: 14px;
-  max-width: 640px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  max-width: 660px;
   width: 100%;
   max-height: 90vh;
   overflow-y: auto;
-  padding: 1.5rem;
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.2);
+  padding: 1.65rem;
+  box-shadow: var(--shadow-lg);
 }
 
 .form-grid-3 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 0.9rem;
 }
 
-.subnav-bar {
+/* Recommendations Horizontal Highlight Strip */
+.recs-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 1rem;
+}
+
+.rec-card {
+  background: linear-gradient(180deg, #ffffff 0%, var(--cream-50) 100%);
+  border: 1px solid var(--gold-200);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.1rem;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 0.45rem;
-  margin-bottom: 0.4rem;
+  box-shadow: var(--shadow-xs);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rec-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
 }
 
 @media (max-width: 768px) {
-  .top-navbar-inner {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .user-session-chip {
-    justify-content: space-between;
-  }
-
   .filter-toolbar {
     flex-direction: column;
     align-items: stretch;
@@ -310,10 +315,8 @@
 
   .filter-toolbar .field-input,
   .filter-toolbar .field-select {
+    flex: 0 0 auto;
     width: 100%;
-  }
-
-  .surface-card {
-    padding: 1.05rem;
+    max-width: none !important;
   }
 }

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ProgressGauge } from '../../components/ui/Charts'
 import { ApiError } from '../../services/api'
 import { staffApi } from '../../services/phase8Service'
+import {
+  smartStaffApi,
+  type SmartScheduleProposal,
+} from '../../services/reviewsAndRecsService'
 import {
   DEPARTMENT_LABELS_AR,
   ROLE_LABELS_AR,
@@ -26,9 +31,21 @@ const DAY_LABELS_AR = [
 ]
 
 export default function StaffSchedulingPage() {
-  const [tab, setTab] = useState<'schedule' | 'staff' | 'swaps' | 'templates'>(
-    'schedule',
-  )
+  const [tab, setTab] = useState<
+    'schedule' | 'ai_proposal' | 'staff' | 'swaps' | 'templates'
+  >('schedule')
+  const [proposal, setProposal] = useState<SmartScheduleProposal | null>(null)
+  const [generatingProposal, setGeneratingProposal] = useState(false)
+  const [conflictCheckResult, setConflictCheckResult] = useState<{
+    hasConflicts: boolean
+    conflicts: Array<{ code: string; messageAr: string }>
+    alternatives: Array<{
+      type: string
+      labelAr: string
+      candidateEmployeeId?: string
+      candidateEmployeeName?: string
+    }>
+  } | null>(null)
   const [employees, setEmployees] = useState<StaffMember[]>([])
   const [schedules, setSchedules] = useState<StaffSchedule[]>([])
   const [selectedScheduleId, setSelectedScheduleId] = useState<string>('')
@@ -363,6 +380,63 @@ export default function StaffSchedulingPage() {
     }
   }
 
+  const handleGenerateSmartProposal = async (saveAsDraft: boolean) => {
+    setGeneratingProposal(true)
+    setError(null)
+    setFeedback(null)
+    try {
+      const res = await smartStaffApi.generateProposal({
+        title: newSchedTitle.trim() || undefined,
+        periodStart: newSchedStart,
+        periodEnd: newSchedEnd,
+        scheduleType: newSchedType,
+        saveAsDraft,
+      })
+      setProposal(res)
+      if (saveAsDraft && res.savedSchedule) {
+        setSelectedScheduleId(res.savedSchedule.id)
+        setFeedback(
+          `تم إنشاء مسودة الجدول الذكي "${res.savedSchedule.title}" وحفظ ${res.persistedShiftsCount} وردية للمراجعة والاعتماد.`,
+        )
+        await loadAll()
+      } else {
+        setFeedback(
+          `تم توليد اقتراح ذكي بـ ${res.proposedShifts.length} وردية بناءً على توقعات الطلب وأوقات الذروة وتوفر الموظفين.`,
+        )
+      }
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'تعذّر توليد مقترح الجدول الذكي',
+      )
+    } finally {
+      setGeneratingProposal(false)
+    }
+  }
+
+  const handleCheckShiftConflicts = async () => {
+    if (!shiftEmpId) {
+      setError('يرجى اختيار الموظف أولاً لفحص التعارضات.')
+      return
+    }
+    setError(null)
+    try {
+      const res = await smartStaffApi.checkConflicts({
+        employeeId: shiftEmpId,
+        shiftDate,
+        startTime: shiftStartTime,
+        endTime: shiftEndTime,
+        crossesMidnight: shiftEndTime <= shiftStartTime,
+      })
+      setConflictCheckResult(res)
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'تعذّر فحص تعارضات الوردية',
+      )
+    }
+  }
+
   const activeSchedule = schedules.find((s) => s.id === selectedScheduleId)
 
   return (
@@ -391,6 +465,13 @@ export default function StaffSchedulingPage() {
           onClick={() => setTab('schedule')}
         >
           جداول الورديات والتقويم ({shifts.length})
+        </button>
+        <button
+          type="button"
+          className={`phase8-tab ${tab === 'ai_proposal' ? 'active' : ''}`}
+          onClick={() => setTab('ai_proposal')}
+        >
+          ★ الجدولة الذكية (AI + الذروة)
         </button>
         <button
           type="button"
@@ -562,10 +643,60 @@ export default function StaffSchedulingPage() {
                     value={shiftStation}
                     onChange={(e) => setShiftStation(e.target.value)}
                   />
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void handleCheckShiftConflicts()}
+                  >
+                    فحص التعارضات
+                  </button>
                   <button type="submit" className="btn btn-primary">
                     تعيين الوردية
                   </button>
                 </div>
+                {conflictCheckResult && (
+                  <div
+                    className={`alert-banner ${
+                      conflictCheckResult.hasConflicts
+                        ? 'alert-warning'
+                        : 'alert-success'
+                    }`}
+                    style={{ marginBottom: 0 }}
+                  >
+                    {!conflictCheckResult.hasConflicts ? (
+                      <strong>لا توجد تعارضات — الوردية متوافقة مع التوفر والحد الأسبوعي.</strong>
+                    ) : (
+                      <div className="stack-sm">
+                        <strong>تعارضات مكتشفة قبل التعيين:</strong>
+                        <ul style={{ margin: 0, paddingInlineStart: '1.2rem' }}>
+                          {conflictCheckResult.conflicts.map((c, idx) => (
+                            <li key={idx}>{c.messageAr}</li>
+                          ))}
+                        </ul>
+                        {conflictCheckResult.alternatives.length > 0 && (
+                          <div className="inline-actions">
+                            <span>الحلول البديلة المقترحة:</span>
+                            {conflictCheckResult.alternatives.map((alt, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                className="btn btn-sm btn-gold"
+                                onClick={() => {
+                                  if (alt.candidateEmployeeId) {
+                                    setShiftEmpId(alt.candidateEmployeeId)
+                                    setConflictCheckResult(null)
+                                  }
+                                }}
+                              >
+                                {alt.labelAr}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </form>
             )}
           </div>
@@ -622,6 +753,202 @@ export default function StaffSchedulingPage() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {!loading && tab === 'ai_proposal' && (
+        <div className="stack-md">
+          <div className="card stack-sm">
+            <h2 style={{ marginTop: 0 }}>
+              مولّد جداول الورديات الذكي (توقعات الطلب + أوقات الذروة + التوفر والمؤهلات)
+            </h2>
+            <p className="muted-text" style={{ marginBottom: 0 }}>
+              يحلّل المحرك ساعات وأيام الذروة من الطلبات التاريخية، يوازن عبء
+              العمل بين الموظفين المؤهلين حسب توفرهم وحد ساعاتهم الأسبوعي، ويكتشف
+              التعارضات مع اقتراح بدائل قبل اعتماد المدير ونشر الجدول.
+            </p>
+            <div className="filters-row">
+              <input
+                type="text"
+                placeholder="عنوان الجدول المقترح (اختياري)"
+                value={newSchedTitle}
+                onChange={(e) => setNewSchedTitle(e.target.value)}
+              />
+              <select
+                value={newSchedType}
+                onChange={(e) =>
+                  setNewSchedType(
+                    e.target.value as 'daily' | 'weekly' | 'monthly',
+                  )
+                }
+              >
+                <option value="weekly">أسبوعي</option>
+                <option value="daily">يومي</option>
+                <option value="monthly">شهري</option>
+              </select>
+              <input
+                type="date"
+                value={newSchedStart}
+                onChange={(e) => setNewSchedStart(e.target.value)}
+              />
+              <input
+                type="date"
+                value={newSchedEnd}
+                onChange={(e) => setNewSchedEnd(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={generatingProposal}
+                onClick={() => void handleGenerateSmartProposal(false)}
+              >
+                {generatingProposal ? 'جارٍ التحليل…' : 'معاينة المقترح الذكي'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-gold"
+                disabled={generatingProposal}
+                onClick={() => void handleGenerateSmartProposal(true)}
+              >
+                توليد وحفظ كمسودة للمراجعة
+              </button>
+            </div>
+          </div>
+
+          {proposal && (
+            <>
+              <div className="kpi-grid">
+                <div className="kpi-tile kpi-tile--gold">
+                  <span className="kpi-label">الورديات المقترحة</span>
+                  <span className="kpi-value">{proposal.proposedShifts.length}</span>
+                  <span className="kpi-sub">
+                    أساس التوقع:{' '}
+                    {proposal.peakForecastSummary.dataBasis === 'historical_orders'
+                      ? 'طلبات تاريخية فعلية'
+                      : 'معايير تشغيلية أساسية'}
+                  </span>
+                </div>
+                <div className="kpi-tile">
+                  <span className="kpi-label">ساعات الذروة المتوقعة</span>
+                  <span className="kpi-value" style={{ fontSize: '1.15rem' }}>
+                    {proposal.peakForecastSummary.peakHours
+                      .slice(0, 4)
+                      .map((h) => `${h}:00`)
+                      .join('، ') || '13:00، 20:00'}
+                  </span>
+                  <span className="kpi-sub">
+                    متوسط الطلبات اليومي:{' '}
+                    {proposal.peakForecastSummary.avgExpectedDailyOrders}
+                  </span>
+                </div>
+                <div
+                  className={`kpi-tile ${
+                    proposal.conflicts.length > 0
+                      ? 'kpi-tile--warning'
+                      : 'kpi-tile--success'
+                  }`}
+                >
+                  <span className="kpi-label">فجوات أو تعارضات مكتشفة</span>
+                  <span className="kpi-value">{proposal.conflicts.length}</span>
+                  <span className="kpi-sub">
+                    {proposal.savedSchedule
+                      ? 'محفوظ كمسودة — جاهز للنشر من تبويب الجداول'
+                      : 'معاينة فقط قبل الحفظ'}
+                  </span>
+                </div>
+              </div>
+
+              {proposal.conflicts.length > 0 && (
+                <div className="card stack-sm">
+                  <h3 style={{ margin: 0, color: 'var(--warning)' }}>
+                    التعارضات ونقص التغطية مع الحلول البديلة المقترحة
+                  </h3>
+                  {proposal.conflicts.map((c, idx) => (
+                    <div key={idx} className="inventory-alert-card severity-warning">
+                      <div>
+                        <strong>
+                          {c.shiftDate} — {c.slotLabelAr} ({c.department})
+                        </strong>
+                        <div className="field-hint">{c.messageAr}</div>
+                        {c.alternatives.length > 0 && (
+                          <div className="tag-list" style={{ marginTop: '0.35rem' }}>
+                            {c.alternatives.map((a, aIdx) => (
+                              <span key={aIdx} className="badge badge-gold">
+                                بديل: {a.labelAr}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <span className="badge badge-warning">
+                        {c.assignedHeadcount} / {c.requiredHeadcount}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="card stack-sm">
+                <h3 style={{ margin: 0 }}>توازن عبء العمل بين الموظفين</h3>
+                <div className="grid-2">
+                  {proposal.employeeSummaries.map((es) => (
+                    <div key={es.employeeId} className="inventory-alert-card" style={{ display: 'block' }}>
+                      <ProgressGauge
+                        label={`${es.employeeName} (${es.proposedHours}/${es.maxWeeklyHours} س • ${es.proposedShiftsCount} وردية)`}
+                        percent={es.utilizationPct}
+                        tone={es.utilizationPct > 90 ? 'warning' : 'brand'}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="card">
+                <div className="surface-header">
+                  <h3 style={{ margin: 0 }}>
+                    تفاصيل الورديات المقترحة ({proposal.proposedShifts.length})
+                  </h3>
+                  {proposal.savedSchedule && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => setTab('schedule')}
+                    >
+                      مراجعة ونشر المسودة المحفوظة
+                    </button>
+                  )}
+                </div>
+                <div className="table-scroll">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>التاريخ</th>
+                        <th>الموظف</th>
+                        <th>القسم / المحطة</th>
+                        <th>الفترة</th>
+                        <th>درجة العبء</th>
+                        <th>مبرّر التوزيع الذكي</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {proposal.proposedShifts.map((ps, idx) => (
+                        <tr key={idx}>
+                          <td>{ps.shiftDate}</td>
+                          <td><strong>{ps.employeeName}</strong></td>
+                          <td>{ps.station ?? ps.department}</td>
+                          <td className="ltr-input">
+                            {ps.startTime}–{ps.endTime} ({ps.durationHours}س)
+                          </td>
+                          <td>{ps.expectedWorkloadScore}%</td>
+                          <td style={{ fontSize: '0.82rem' }}>{ps.rationaleAr}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 

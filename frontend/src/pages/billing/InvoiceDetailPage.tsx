@@ -44,11 +44,19 @@ export default function InvoiceDetailPage({
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
 
-  // نموذج تسجيل الدفع (دفع كامل أو جزئي)
+  // نموذج تسجيل الدفع (دفع كامل أو جزئي + معالجة الفشل والبدائل)
   const [payAmount, setPayAmount] = useState('')
   const [payMethod, setPayMethod] = useState<PaymentMethod>('cash')
   const [payRef, setPayRef] = useState('')
   const [payNotes, setPayNotes] = useState('')
+  const [recordAsFailed, setRecordAsFailed] = useState(false)
+  const [failureReason, setFailureReason] = useState('')
+  const [failedRecovery, setFailedRecovery] = useState<{
+    failedMethod: PaymentMethod
+    amount: number
+    reason: string
+    alternatives: Array<{ code: PaymentMethod; labelAr: string }>
+  } | null>(null)
   const payIdempotencyRef = useRef(makePaymentKey('pay'))
 
   // نافذة الاسترجاع المالي (Refund)
@@ -184,6 +192,7 @@ export default function InvoiceDetailPage({
     setIsActing(true)
     setErrorMsg(null)
     setSuccessMsg(null)
+    setFailedRecovery(null)
     try {
       const res = await recordPaymentApi({
         invoiceId: invoice.id,
@@ -191,21 +200,39 @@ export default function InvoiceDetailPage({
         paymentMethod: payMethod,
         reference: payRef.trim() || null,
         notes: payNotes.trim() || null,
+        succeeded: !recordAsFailed,
+        failureReason: recordAsFailed
+          ? failureReason.trim() || 'تعذّر تفويض الدفع عبر وسيلة الدفع المختارة'
+          : null,
         idempotencyKey: payIdempotencyRef.current,
       })
       setInvoice(res.invoice)
       setPayRef('')
       setPayNotes('')
+      setFailureReason('')
+      setRecordAsFailed(false)
       setPayAmount(
         res.invoice.remainingBalance > 0
           ? res.invoice.remainingBalance.toFixed(2)
           : '',
       )
       payIdempotencyRef.current = makePaymentKey('pay')
-      setSuccessMsg(
-        `تم تسجيل الدفعة بنجاح (${res.payment.paymentMethodLabelAr}). الرصيد المتبقي الآن: ${formatCurrencyAmount(res.invoice.remainingBalance, res.invoice.currencyCode)}.`,
-      )
-      // تحديث معاينة PDF تلقائياً إن كانت مفتوحة لتعكس الرصيد الجديد
+      if (res.payment.status === 'failed') {
+        setFailedRecovery({
+          failedMethod: res.payment.paymentMethod,
+          amount: res.payment.amount,
+          reason:
+            res.payment.failureReason ?? 'تعذّر إتمام عملية الدفع بهذه الوسيلة',
+          alternatives: res.alternativeMethods ?? [],
+        })
+        setErrorMsg(
+          `تم تسجيل محاولة دفع فاشلة (${res.payment.paymentMethodLabelAr}). يمكنك إعادة المحاولة أو اختيار طريقة دفع بديلة فوراً.`,
+        )
+      } else {
+        setSuccessMsg(
+          `تم تسجيل الدفعة بنجاح (${res.payment.paymentMethodLabelAr}). الرصيد المتبقي الآن: ${formatCurrencyAmount(res.invoice.remainingBalance, res.invoice.currencyCode)}.`,
+        )
+      }
       if (pdfBlobUrl) {
         void handleLoadPdfPreview()
       }
@@ -503,6 +530,52 @@ export default function InvoiceDetailPage({
                 </div>
               </div>
 
+              {settings?.gatewayStatus === 'internal_pos_only' && (
+                <div className="alert-banner alert-info" role="note">
+                  <strong>وضع الفوترة والدفع الحالي (نقطة بيع داخلية POS):</strong>{' '}
+                  {settings.externalGatewayNoteAr ??
+                    'تُسجَّل المدفوعات النقدية والبطاقة والتحويلات داخلياً في دفتر الفواتير دون ربط ببوابة دفع إلكتروني خارجية.'}
+                </div>
+              )}
+
+              {failedRecovery && canRegisterPayment && (
+                <div className="alert-banner alert-warning" role="alert">
+                  <strong>تعذّر إتمام الدفع — خيارات الاسترداد السريع:</strong>
+                  <div style={{ margin: '0.35rem 0 0.65rem' }}>
+                    السبب المسجل: {failedRecovery.reason}
+                  </div>
+                  <div className="inline-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      onClick={() => {
+                        setPayMethod(failedRecovery.failedMethod)
+                        setPayAmount(failedRecovery.amount.toFixed(2))
+                        setRecordAsFailed(false)
+                        setFailedRecovery(null)
+                      }}
+                    >
+                      إعادة المحاولة بنفس الوسيلة
+                    </button>
+                    {failedRecovery.alternatives.map((alt) => (
+                      <button
+                        key={alt.code}
+                        type="button"
+                        className="btn btn-sm btn-gold"
+                        onClick={() => {
+                          setPayMethod(alt.code)
+                          setPayAmount(failedRecovery.amount.toFixed(2))
+                          setRecordAsFailed(false)
+                          setFailedRecovery(null)
+                        }}
+                      >
+                        تبديل إلى: {alt.labelAr}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* نموذج تسجيل دفعة مالية ذرية (كاملة أو جزئية) */}
               {canRegisterPayment && (
                 <form
@@ -587,13 +660,41 @@ export default function InvoiceDetailPage({
                       onChange={(e) => setPayNotes(e.target.value)}
                     />
                   </div>
+                  <div style={{ marginTop: '0.65rem' }}>
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={recordAsFailed}
+                        onChange={(e) => setRecordAsFailed(e.target.checked)}
+                      />
+                      <span>تسجيل هذه المحاولة كعملية دفع فاشلة (مثل رفض البطاقة أو انقطاع الشبكة)</span>
+                    </label>
+                    {recordAsFailed && (
+                      <div className="field-group" style={{ marginTop: '0.5rem' }}>
+                        <label htmlFor="pay-fail-reason">سبب فشل المحاولة *</label>
+                        <input
+                          id="pay-fail-reason"
+                          type="text"
+                          required
+                          className="field-input"
+                          placeholder="مثال: رصيد غير كافٍ أو رفض البطاقة البنكية"
+                          value={failureReason}
+                          onChange={(e) => setFailureReason(e.target.value)}
+                        />
+                      </div>
+                    )}
+                  </div>
                   <div className="form-actions" style={{ marginTop: '0.8rem' }}>
                     <button
                       type="submit"
-                      className="btn btn-primary"
+                      className={`btn ${recordAsFailed ? 'btn-danger' : 'btn-primary'}`}
                       disabled={isActing}
                     >
-                      {isActing ? 'جارٍ التسجيل الذري…' : 'تأكيد وتسجيل الدفعة'}
+                      {isActing
+                        ? 'جارٍ التسجيل الذري…'
+                        : recordAsFailed
+                          ? 'توثيق محاولة الدفع الفاشلة'
+                          : 'تأكيد وتسجيل الدفعة'}
                     </button>
                   </div>
                 </form>

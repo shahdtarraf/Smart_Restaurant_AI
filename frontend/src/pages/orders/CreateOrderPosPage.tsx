@@ -6,14 +6,21 @@ import { ApiError } from '../../services/api'
 import { fetchCustomersApi } from '../../services/authService'
 import { fetchPublicMenuApi } from '../../services/menuService'
 import {
+  clearSharedCart,
+  readSharedCart,
+  writeSharedCart,
+} from '../../services/cartStorage'
+import {
   createOrderApi,
   fetchOrderTablesApi,
   generateOrderIdempotencyKey,
   validateCartApi,
 } from '../../services/ordersService'
+import { recommendationsApi } from '../../services/reviewsAndRecsService'
 import type { UserDetail } from '../../types/auth'
 import type { PublicMenuCategory, PublicMenuItem } from '../../types/menu'
 import {
+  type CartSubstituteSuggestion,
   type CartValidationResponse,
   type DiningTable,
   ORDER_TYPE_LABELS_AR,
@@ -83,6 +90,26 @@ export default function CreateOrderPosPage() {
           setCategories(menuRes.categories)
           setTables(tablesRes)
           setCustomers(custRes)
+
+          // استيراد الأصناف المضافة مسبقاً من قائمة الطعام أو التوصيات
+          const shared = readSharedCart()
+          if (shared.length > 0) {
+            const hydrated: CartLine[] = []
+            for (const entry of shared) {
+              const found = menuRes.items.find((m) => m.id === entry.menuItemId)
+              if (found) {
+                hydrated.push({
+                  menuItem: found,
+                  quantity: entry.quantity,
+                  specialInstructions: entry.specialInstructions ?? '',
+                })
+              }
+            }
+            if (hydrated.length > 0) {
+              setCartLines(hydrated)
+            }
+          }
+
           if (tablesRes.length > 0) {
             setSelectedTableId(tablesRes[0].id)
           } else {
@@ -207,11 +234,77 @@ export default function CreateOrderPosPage() {
 
   const clearCart = () => {
     setCartLines([])
+    clearSharedCart()
     setValidation(null)
     setCustomerNotes('')
     setDiscountAmount('0')
     setIdempotencyKey(generateOrderIdempotencyKey())
     setErrorMsg(null)
+  }
+
+  const handleSubstituteItem = (
+    unavailableId: string,
+    sub: CartSubstituteSuggestion,
+  ) => {
+    const found = menuItems.find((m) => m.id === sub.menuItemId)
+    const fallbackItem: PublicMenuItem = found ?? {
+      id: sub.menuItemId,
+      categoryId: '',
+      categorySlug: '',
+      categoryNameAr: sub.categoryNameAr,
+      categoryNameEn: null,
+      nameAr: sub.nameAr,
+      nameEn: null,
+      descriptionAr: null,
+      price: sub.price,
+      prepTimeMinutes: sub.prepTimeMinutes,
+      calories: null,
+      imageUrl: sub.imageUrl,
+      tags: [],
+      isFeatured: false,
+      averageRating: sub.averageRating,
+      ratingsCount: 0,
+      allergens: [],
+    }
+    setCartLines((prev) => {
+      const removed = prev.find((l) => l.menuItem.id === unavailableId)
+      const withoutOld = prev.filter((l) => l.menuItem.id !== unavailableId)
+      const existingSub = withoutOld.find((l) => l.menuItem.id === sub.menuItemId)
+      const next = existingSub
+        ? withoutOld.map((l) =>
+            l.menuItem.id === sub.menuItemId
+              ? { ...l, quantity: l.quantity + (removed?.quantity ?? 1) }
+              : l,
+          )
+        : [
+            ...withoutOld,
+            {
+              menuItem: fallbackItem,
+              quantity: removed?.quantity ?? 1,
+              specialInstructions: removed?.specialInstructions ?? '',
+            },
+          ]
+      writeSharedCart(
+        next.map((l) => ({
+          menuItemId: l.menuItem.id,
+          nameAr: l.menuItem.nameAr,
+          unitPrice: l.menuItem.price,
+          quantity: l.quantity,
+          imageUrl: l.menuItem.imageUrl,
+          prepTimeMinutes: l.menuItem.prepTimeMinutes,
+          specialInstructions: l.specialInstructions,
+        })),
+      )
+      return next
+    })
+    void recommendationsApi
+      .recordEvent({
+        menuItemId: sub.menuItemId,
+        eventType: 'added_to_cart',
+        strategy: 'out_of_stock_substitute',
+        substitutedForItemId: unavailableId,
+      })
+      .catch(() => undefined)
   }
 
   const activeValidation = cartLines.length === 0 ? null : validation
@@ -258,6 +351,7 @@ export default function CreateOrderPosPage() {
           specialInstructions: line.specialInstructions.trim() || null,
         })),
       })
+      clearSharedCart()
       setIdempotencyKey(generateOrderIdempotencyKey())
       navigateTo(`/orders/${created.id}`)
     } catch (err) {
@@ -405,6 +499,14 @@ export default function CreateOrderPosPage() {
           {errorMsg && (
             <div className="alert-banner alert-error" role="alert">
               {errorMsg}
+            </div>
+          )}
+
+          {activeValidation?.kitchenLoad?.isOverloaded && (
+            <div className="alert-banner alert-warning" role="status">
+              <strong>تنبيه ضغط المطبخ الحالي:</strong>{' '}
+              {activeValidation.kitchenLoad.warningMessageAr ??
+                `يوجد حالياً ${activeValidation.kitchenLoad.activeOrdersCount} طلب نشط في المطبخ — قد يتطلب التحضير وقتاً إضافياً (+${activeValidation.kitchenLoad.extraPrepMinutes} دقيقة).`}
             </div>
           )}
 
@@ -573,11 +675,36 @@ export default function CreateOrderPosPage() {
                       />
 
                       {validatedLine?.shortageReason && (
-                        <div
-                          className="field-hint"
-                          style={{ color: 'var(--danger)', fontWeight: 700 }}
-                        >
-                          {validatedLine.shortageReason}
+                        <div className="stack-sm" style={{ gap: '0.4rem' }}>
+                          <div
+                            className="field-hint"
+                            style={{ color: 'var(--danger)', fontWeight: 700 }}
+                          >
+                            {validatedLine.shortageReason}
+                          </div>
+                          {validatedLine.suggestedSubstitutes &&
+                            validatedLine.suggestedSubstitutes.length > 0 && (
+                              <div className="inline-actions">
+                                <span
+                                  className="field-hint"
+                                  style={{ fontWeight: 700 }}
+                                >
+                                  بدائل متاحة فوراً:
+                                </span>
+                                {validatedLine.suggestedSubstitutes.map((sub) => (
+                                  <button
+                                    key={sub.menuItemId}
+                                    type="button"
+                                    className="btn btn-sm btn-gold"
+                                    onClick={() =>
+                                      handleSubstituteItem(line.menuItem.id, sub)
+                                    }
+                                  >
+                                    استبدال بـ {sub.nameAr} ({formatMoney(sub.price)})
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                         </div>
                       )}
                     </div>
