@@ -61,6 +61,14 @@ export interface PublicMenuCategory {
   availableItemsCount: number
 }
 
+export interface PublicMenuIngredient {
+  id: string
+  nameAr: string
+  nameEn: string | null
+  isOptional: boolean
+  allergenInfo: string | null
+}
+
 export interface PublicMenuItem {
   id: string
   categoryId: string
@@ -79,6 +87,7 @@ export interface PublicMenuItem {
   averageRating: number
   ratingsCount: number
   allergens: string[]
+  ingredients?: PublicMenuIngredient[]
 }
 
 export interface PublicMenuCatalog {

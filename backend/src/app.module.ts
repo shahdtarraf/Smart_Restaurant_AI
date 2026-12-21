@@ -14,8 +14,10 @@ import { InventoryModule } from './inventory/inventory.module.js';
 import { MenuModule } from './menu/menu.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { OrdersModule } from './orders/orders.module.js';
+import { RecommendationsModule } from './recommendations/recommendations.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { ReservationsModule } from './reservations/reservations.module.js';
+import { ReviewsModule } from './reviews/reviews.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { TablesModule } from './tables/tables.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -44,6 +46,8 @@ import { WaitlistModule } from './waitlist/waitlist.module.js';
     ReservationsModule,
     WaitlistModule,
     BillingModule,
+    ReviewsModule,
+    RecommendationsModule,
     AnalyticsModule,
     AiModule,
     StaffModule,

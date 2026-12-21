@@ -238,6 +238,50 @@ export class TablesService {
             }))
         : list;
 
+    const sanitizedAvailable = sanitize(evaluation.availableTables);
+    const nearestAvailableSlots: NonNullable<
+      TableAvailabilityResponseDto['nearestAvailableSlots']
+    > = [];
+
+    // عند عدم توفر طاولات في الوقت المطلوب، نبحث تلقائياً عن أقرب أوقات شاغرة (UC-08 / AD-4)
+    if (sanitizedAvailable.length === 0) {
+      const baseStartMs = Date.parse(resolved.reservedFromIso);
+      const durationMs = resolved.durationMinutes * 60_000;
+      for (let step = 1; step <= 8 && nearestAvailableSlots.length < 3; step++) {
+        const candStartIso = new Date(
+          baseStartMs + step * 30 * 60_000,
+        ).toISOString();
+        const candEndIso = new Date(
+          baseStartMs + step * 30 * 60_000 + durationMs,
+        ).toISOString();
+        const candEval = await this.tablesRepo.evaluateAvailability({
+          reservedFromIso: candStartIso,
+          reservedUntilIso: candEndIso,
+          partySize: query.partySize,
+          preferredZone: query.zone ?? null,
+          excludeReservationId: query.excludeReservationId ?? null,
+        });
+        const candAvail = sanitize(candEval.availableTables);
+        if (candAvail.length > 0) {
+          const candResolved = resolveReservationTimeWindow({
+            reservedFrom: candStartIso,
+            reservedUntil: candEndIso,
+            ...bounds,
+            timeZone,
+          });
+          nearestAvailableSlots.push({
+            reservedFrom: candStartIso,
+            reservedUntil: candEndIso,
+            localDate: candResolved.localDate,
+            localStartTime: candResolved.localStartTime,
+            localEndTime: candResolved.localEndTime,
+            availableCount: candAvail.length,
+            recommendedTableId: candEval.recommendedTableId,
+          });
+        }
+      }
+    }
+
     return {
       reservedFrom: resolved.reservedFromIso,
       reservedUntil: resolved.reservedUntilIso,
@@ -249,9 +293,10 @@ export class TablesService {
       localStartTime: resolved.localStartTime,
       localEndTime: resolved.localEndTime,
       crossesMidnight: resolved.crossesMidnight,
-      availableTables: sanitize(evaluation.availableTables),
+      availableTables: sanitizedAvailable,
       unavailableTables: sanitize(evaluation.unavailableTables),
       recommendedTableId: evaluation.recommendedTableId,
+      nearestAvailableSlots,
     };
   }
 }

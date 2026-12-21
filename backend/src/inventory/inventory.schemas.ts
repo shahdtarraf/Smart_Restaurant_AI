@@ -98,6 +98,7 @@ export interface KitchenShortageReportDto {
   urgency?: 'low_stock' | 'out_of_stock';
   station?: string | null;
   notes: string;
+  disableLinkedItems?: boolean;
 }
 
 export interface AcknowledgeAlertDto {
@@ -283,6 +284,7 @@ export const kitchenShortageReportSchema =
       .default('low_stock'),
     station: Joi.string().trim().max(100).allow(null, '').optional(),
     notes: Joi.string().trim().min(3).max(400).required(),
+    disableLinkedItems: Joi.boolean().optional(),
   });
 
 export const acknowledgeAlertSchema = Joi.object<AcknowledgeAlertDto>({

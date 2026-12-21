@@ -116,6 +116,10 @@ export interface RunOperationalCheckDto {
     | 'low_stock'
     | 'delayed_orders'
     | 'upcoming_reservations'
+    | 'reservation_no_shows'
+    | 'waitlist_expiries'
+    | 'unread_notifications'
+    | 'failed_notifications'
     | 'daily_summary';
   windowMinutes?: number;
   date?: string;
@@ -127,10 +131,14 @@ export const runOperationalCheckSchema = Joi.object<RunOperationalCheckDto>({
       'low_stock',
       'delayed_orders',
       'upcoming_reservations',
+      'reservation_no_shows',
+      'waitlist_expiries',
+      'unread_notifications',
+      'failed_notifications',
       'daily_summary',
     )
     .required(),
-  windowMinutes: Joi.number().integer().min(10).max(1440).default(60),
+  windowMinutes: Joi.number().integer().min(1).max(1440).default(60),
   date: Joi.string()
     .pattern(/^\d{4}-\d{2}-\d{2}$/)
     .optional()

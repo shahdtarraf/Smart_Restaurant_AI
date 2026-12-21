@@ -225,6 +225,24 @@ export interface OrderDetailDto extends OrderSummaryDto {
   auditEvents: OrderAuditEventDto[];
 }
 
+export interface CartSubstituteSuggestionDto {
+  menuItemId: string;
+  nameAr: string;
+  categoryNameAr: string;
+  price: number;
+  prepTimeMinutes: number;
+  averageRating: number;
+  imageUrl: string | null;
+}
+
+export interface CartKitchenLoadDto {
+  activeOrdersCount: number;
+  capacityLimit: number;
+  isOverloaded: boolean;
+  extraPrepMinutes: number;
+  warningMessageAr: string | null;
+}
+
 export interface CartValidationItemDto {
   menuItemId: string;
   sku: string;
@@ -239,6 +257,7 @@ export interface CartValidationItemDto {
   isAvailable: boolean;
   canFulfillStock: boolean;
   shortageReason: string | null;
+  suggestedSubstitutes?: CartSubstituteSuggestionDto[];
 }
 
 export interface CartValidationResponseDto {
@@ -249,9 +268,28 @@ export interface CartValidationResponseDto {
   estimatedTaxAmount: number;
   estimatedTotal: number;
   estimatedPrepMinutes: number;
+  kitchenLoad?: CartKitchenLoadDto;
   blockingIssues: string[];
   recipeWarnings: string[];
 }
+
+export interface KdsItemIngredientDto {
+  ingredientId: string;
+  nameAr: string;
+  quantityRequired: number;
+  unit: string;
+  isOptional: boolean;
+  availableQty: number;
+  stockStatus: 'normal' | 'low' | 'critical' | 'out_of_stock';
+}
+
+export type KdsPriorityLevel = 'normal' | 'high' | 'critical';
+
+export const KDS_PRIORITY_LABELS_AR: Record<KdsPriorityLevel, string> = {
+  normal: 'عادي',
+  high: 'أولوية مرتفعة',
+  critical: 'عاجل',
+};
 
 export interface KdsOrderItemDto {
   id: string;
@@ -267,6 +305,7 @@ export interface KdsOrderItemDto {
   preparedByName: string | null;
   startedAt: string | null;
   readyAt: string | null;
+  ingredients?: KdsItemIngredientDto[];
 }
 
 /**
@@ -284,7 +323,11 @@ export interface KdsOrderDto {
   orderStatusLabelAr: string;
   inventoryState: InventoryCommitmentState;
   priorityScore: number;
+  smartPriorityScore?: number;
+  priorityLevel?: KdsPriorityLevel;
+  priorityLabelAr?: string;
   estimatedPrepMinutes: number;
+  actualPrepMinutes?: number | null;
   elapsedMinutes: number;
   delayMinutes: number;
   slaStatus: SlaStatus;

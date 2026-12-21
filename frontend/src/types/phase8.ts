@@ -281,6 +281,13 @@ export interface SalesAnalytics {
     grossSales: number
     averageOrderValue: number
   }>
+  peakHours?: Array<{
+    hour: number
+    hourLabelAr: string
+    ordersCount: number
+    grossSales: number
+    averageOrderValue: number
+  }>
   accountingNoteAr: string
 }
 
@@ -423,6 +430,46 @@ export interface BillingAnalytics {
   accountingNoteAr: string
 }
 
+export interface CustomerSatisfactionSummary {
+  totalReviews: number
+  avgOverallRating: number
+  avgServiceRating: number
+  positiveCount: number
+  neutralCount: number
+  negativeCount: number
+  satisfactionPct: number
+  pendingFollowupsCount: number
+}
+
+export interface KitchenWorkloadSummary {
+  activeOrdersCount: number
+  pendingCount: number
+  confirmedCount: number
+  preparingCount: number
+  readyCount: number
+  delayedCount: number
+  avgActualPrepMinutes: number
+  onTimeRatePct: number
+  capacityLimit: number
+  utilizationPct: number
+}
+
+export interface WorkflowExecutionSummary {
+  totalExecutions: number
+  succeededCount: number
+  failedCount: number
+  successRatePct: number
+  recentLogs: Array<{
+    id: string
+    workflowName: string
+    featureKey: string
+    decisionSource: string
+    succeeded: boolean
+    latencyMs: number | null
+    createdAt: string
+  }>
+}
+
 export interface AnalyticsOverview {
   generatedAt: string
   period: AnalyticsPeriod
@@ -431,6 +478,9 @@ export interface AnalyticsOverview {
   menuPerformance: MenuPerformanceAnalytics
   reservations: ReservationsAnalytics
   billing: BillingAnalytics
+  customerSatisfaction?: CustomerSatisfactionSummary
+  kitchenWorkload?: KitchenWorkloadSummary
+  workflowSummary?: WorkflowExecutionSummary
   accountingDisclaimerAr: string
 }
 
@@ -596,6 +646,7 @@ export interface StaffSchedule {
   notes: string | null
   shiftsCount: number
   totalScheduledHours: number
+  generatedByAi?: boolean
   publishedAt: string | null
   createdAt: string
 }

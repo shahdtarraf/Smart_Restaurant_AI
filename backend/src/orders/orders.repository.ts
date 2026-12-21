@@ -25,11 +25,15 @@ import type {
   UpdateOrderDto,
 } from './orders.schemas.js';
 import {
+  type CartSubstituteSuggestionDto,
   type CartValidationItemDto,
   type CartValidationResponseDto,
   type DiningTableDto,
   INVENTORY_COMMITMENT_LABELS_AR,
   type InventoryCommitmentState,
+  KDS_PRIORITY_LABELS_AR,
+  type KdsItemIngredientDto,
+  type KdsPriorityLevel,
   KITCHEN_STATION_LABELS_AR,
   type KitchenStation,
   ORDER_ITEM_STATUS_LABELS_AR,
@@ -138,6 +142,27 @@ export interface OrdersRepository {
     query: KdsQueueQueryDto;
     slaConfig: OrdersSlaConfig;
   }): Promise<KdsQueueResponseDto>;
+  findLowStockIngredientsForOrder?(orderId: string): Promise<
+    {
+      ingredientId: string;
+      nameAr: string;
+      unit: string;
+      availableQty: number;
+      minThreshold: number;
+      stockStatus: 'low' | 'critical' | 'out_of_stock';
+    }[]
+  >;
+  findOrderCustomersByIds?(
+    orderIds: string[],
+  ): Promise<
+    {
+      orderId: string;
+      orderNumber: string;
+      customerId: string | null;
+      delayMinutes: number;
+      estimatedPrepMinutes: number;
+    }[]
+  >;
 }
 
 interface QueryableClient {
@@ -982,6 +1007,103 @@ export class PgOrdersRepository implements OrdersRepository {
       }
     }
 
+    // استعلام عبء المطبخ الحالي واقتراح بدائل متاحة للأصناف غير المتوفرة (UC-03 / AD-1)
+    const activeKitchenRes = await this.database.query<{ cnt: string }>(
+      `
+        SELECT COUNT(*)::text AS cnt
+          FROM public.orders
+         WHERE order_status IN ('pending', 'confirmed', 'preparing')
+      `,
+    );
+    const activeOrdersCount = Number(activeKitchenRes.rows[0]?.cnt ?? 0);
+    const capacityLimit = 12;
+    const extraPrepMinutes = Math.min(activeOrdersCount * 2, 30);
+    const isOverloaded = activeOrdersCount >= capacityLimit;
+    const kitchenLoad = {
+      activeOrdersCount,
+      capacityLimit,
+      isOverloaded,
+      extraPrepMinutes,
+      warningMessageAr: isOverloaded
+        ? `المطبخ يشهد ضغطاً مرتفعاً حالياً (${activeOrdersCount} طلبات نشطة). الوقت التقديري يشمل ${extraPrepMinutes} دقيقة إضافية، ويمكنك الانتظار أو تعديل الطلب.`
+        : null,
+    };
+
+    const unavailableItems = validatedItems.filter(
+      (v) => !v.isAvailable || !v.canFulfillStock,
+    );
+    if (unavailableItems.length > 0) {
+      const requestedIds = validatedItems.map((v) => v.menuItemId);
+      const subRes = await this.database.query<{
+        id: string;
+        category_id: string;
+        category_slug: string;
+        category_name_ar: string;
+        name_ar: string;
+        price: string | number;
+        prep_time_minutes: number;
+        average_rating: string | number;
+        image_url: string | null;
+      }>(
+        `
+          SELECT
+            mi.id,
+            mi.category_id,
+            mc.slug AS category_slug,
+            mc.name_ar AS category_name_ar,
+            mi.name_ar,
+            mi.price,
+            mi.prep_time_minutes,
+            mi.average_rating,
+            mi.image_url
+          FROM public.menu_items mi
+          JOIN public.menu_categories mc ON mc.id = mi.category_id
+          WHERE mi.is_available = true
+            AND mc.is_active = true
+            AND NOT (mi.id = ANY($1::uuid[]))
+            AND NOT EXISTS (
+              SELECT 1
+              FROM public.menu_item_ingredients req
+              LEFT JOIN public.inventory_stock st ON st.ingredient_id = req.ingredient_id
+              WHERE req.menu_item_id = mi.id
+                AND req.is_optional = false
+                AND COALESCE(st.on_hand_qty - st.reserved_qty, 0)
+                    < ROUND(req.quantity_required * (1 + req.waste_factor_pct / 100.0), 3)
+            )
+          ORDER BY mi.average_rating DESC, mi.popularity_score DESC
+          LIMIT 25
+        `,
+        [requestedIds],
+      );
+
+      for (const bad of unavailableItems) {
+        const meta = menuMap.get(bad.menuItemId);
+        const targetPrice = Math.max(1, bad.unitPrice);
+        const ranked: CartSubstituteSuggestionDto[] = [...subRes.rows]
+          .sort((a, b) => {
+            const aSame =
+              meta && a.category_slug === meta.category_slug ? 1 : 0;
+            const bSame =
+              meta && b.category_slug === meta.category_slug ? 1 : 0;
+            if (bSame !== aSame) return bSame - aSame;
+            const aDiff = Math.abs(Number(a.price) - targetPrice);
+            const bDiff = Math.abs(Number(b.price) - targetPrice);
+            return aDiff - bDiff;
+          })
+          .slice(0, 3)
+          .map((s) => ({
+            menuItemId: s.id,
+            nameAr: s.name_ar,
+            categoryNameAr: s.category_name_ar,
+            price: Number(s.price),
+            prepTimeMinutes: Number(s.prep_time_minutes),
+            averageRating: Number(s.average_rating ?? 0),
+            imageUrl: s.image_url ?? null,
+          }));
+        bad.suggestedSubstitutes = ranked;
+      }
+    }
+
     const estimatedTaxAmount = roundTo2(subtotal * (taxRatePct / 100));
     const estimatedTotal = roundTo2(subtotal + estimatedTaxAmount);
 
@@ -992,7 +1114,8 @@ export class PgOrdersRepository implements OrdersRepository {
       taxRatePct,
       estimatedTaxAmount,
       estimatedTotal,
-      estimatedPrepMinutes: maxPrepMinutes,
+      estimatedPrepMinutes: maxPrepMinutes + extraPrepMinutes,
+      kitchenLoad,
       blockingIssues: [...new Set(blockingIssues)],
       recipeWarnings: [...new Set(recipeWarnings)],
     };
@@ -2111,6 +2234,7 @@ export class PgOrdersRepository implements OrdersRepository {
       inventory_state: InventoryCommitmentState;
       priority_score: string | number;
       estimated_prep_minutes: number;
+      actual_prep_minutes: number | null;
       customer_notes: string | null;
       placed_at: Date | string;
       confirmed_at: Date | string | null;
@@ -2132,6 +2256,7 @@ export class PgOrdersRepository implements OrdersRepository {
           o.inventory_state,
           o.priority_score,
           o.estimated_prep_minutes,
+          o.actual_prep_minutes,
           o.customer_notes,
           o.placed_at,
           o.confirmed_at,
@@ -2200,6 +2325,54 @@ export class PgOrdersRepository implements OrdersRepository {
         }
       }
 
+      const menuItemIds = [
+        ...new Set(itemsRes.rows.map((r) => r.menu_item_id)),
+      ];
+      const ingredientsByMenuItem = new Map<string, KdsItemIngredientDto[]>();
+      if (menuItemIds.length > 0) {
+        const ingRes = await this.database.query<{
+          menu_item_id: string;
+          ingredient_id: string;
+          name_ar: string;
+          quantity_required: string | number;
+          unit: string;
+          is_optional: boolean;
+          available_qty: string | number | null;
+          stock_status: 'normal' | 'low' | 'critical' | 'out_of_stock' | null;
+        }>(
+          `
+            SELECT
+              mii.menu_item_id,
+              mii.ingredient_id,
+              ing.name_ar,
+              mii.quantity_required,
+              ing.unit::text AS unit,
+              mii.is_optional,
+              st.available_qty,
+              st.stock_status::text AS stock_status
+            FROM public.menu_item_ingredients mii
+            JOIN public.ingredients ing ON ing.id = mii.ingredient_id
+            LEFT JOIN public.inventory_stock st ON st.ingredient_id = mii.ingredient_id
+            WHERE mii.menu_item_id = ANY($1::uuid[])
+            ORDER BY mii.is_optional ASC, ing.name_ar ASC
+          `,
+          [menuItemIds],
+        );
+        for (const ir of ingRes.rows) {
+          const arr = ingredientsByMenuItem.get(ir.menu_item_id) ?? [];
+          arr.push({
+            ingredientId: ir.ingredient_id,
+            nameAr: ir.name_ar,
+            quantityRequired: Number(ir.quantity_required),
+            unit: ir.unit,
+            isOptional: Boolean(ir.is_optional),
+            availableQty: Number(ir.available_qty ?? 0),
+            stockStatus: ir.stock_status ?? 'normal',
+          });
+          ingredientsByMenuItem.set(ir.menu_item_id, arr);
+        }
+      }
+
       for (const row of itemsRes.rows) {
         const mapped = mapOrderItemRow(
           row,
@@ -2220,6 +2393,7 @@ export class PgOrdersRepository implements OrdersRepository {
           preparedByName: mapped.preparedByName,
           startedAt: mapped.startedAt,
           readyAt: mapped.readyAt,
+          ingredients: ingredientsByMenuItem.get(mapped.menuItemId) ?? [],
         });
         itemsByOrder.set(row.order_id, list);
       }
@@ -2295,6 +2469,23 @@ export class PgOrdersRepository implements OrdersRepository {
           (i) => i.itemStatus === 'ready' || i.itemStatus === 'served',
         );
 
+      const basePriority = Number(row.priority_score ?? 50);
+      const slaBoost =
+        sla.slaStatus === 'delayed'
+          ? 60 + sla.delayMinutes * 3
+          : sla.slaStatus === 'warning'
+            ? 25
+            : 0;
+      const smartPriorityScore = Number(
+        (basePriority + sla.elapsedMinutes * 1.5 + slaBoost).toFixed(1),
+      );
+      const priorityLevel: KdsPriorityLevel =
+        sla.slaStatus === 'delayed' || smartPriorityScore >= 120
+          ? 'critical'
+          : sla.slaStatus === 'warning' || smartPriorityScore >= 85
+            ? 'high'
+            : 'normal';
+
       kdsOrders.push({
         id: row.id,
         orderNumber: row.order_number,
@@ -2305,8 +2496,16 @@ export class PgOrdersRepository implements OrdersRepository {
         orderStatus: row.order_status,
         orderStatusLabelAr: ORDER_STATUS_LABELS_AR[row.order_status],
         inventoryState: row.inventory_state,
-        priorityScore: Number(row.priority_score ?? 50),
+        priorityScore: basePriority,
+        smartPriorityScore,
+        priorityLevel,
+        priorityLabelAr: KDS_PRIORITY_LABELS_AR[priorityLevel],
         estimatedPrepMinutes: Number(row.estimated_prep_minutes ?? 15),
+        actualPrepMinutes:
+          row.actual_prep_minutes !== null &&
+          row.actual_prep_minutes !== undefined
+            ? Number(row.actual_prep_minutes)
+            : null,
         elapsedMinutes: sla.elapsedMinutes,
         delayMinutes: sla.delayMinutes,
         slaStatus: sla.slaStatus,
@@ -2326,6 +2525,30 @@ export class PgOrdersRepository implements OrdersRepository {
         items: filteredItems,
       });
     }
+
+    // فرز ذكي وزمني: حالة التجهيز ثم درجة الأولوية الذكية ثم الأقدمية
+    const statusBucket = (s: OrderLifecycleStatus): number => {
+      switch (s) {
+        case 'preparing':
+          return 0;
+        case 'confirmed':
+          return 1;
+        case 'pending':
+          return 2;
+        case 'ready':
+          return 3;
+        default:
+          return 4;
+      }
+    };
+    kdsOrders.sort((a, b) => {
+      const bucketDiff =
+        statusBucket(a.orderStatus) - statusBucket(b.orderStatus);
+      if (bucketDiff !== 0) return bucketDiff;
+      const prioDiff = (b.smartPriorityScore ?? b.priorityScore) - (a.smartPriorityScore ?? a.priorityScore);
+      if (prioDiff !== 0) return prioDiff;
+      return new Date(a.placedAt).getTime() - new Date(b.placedAt).getTime();
+    });
 
     if (newlyBreachedIds.length > 0) {
       await this.database
@@ -2363,5 +2586,92 @@ export class PgOrdersRepository implements OrdersRepository {
       },
       orders: kdsOrders,
     };
+  }
+
+  async findLowStockIngredientsForOrder(orderId: string): Promise<
+    {
+      ingredientId: string;
+      nameAr: string;
+      unit: string;
+      availableQty: number;
+      minThreshold: number;
+      stockStatus: 'low' | 'critical' | 'out_of_stock';
+    }[]
+  > {
+    const res = await this.database.query<{
+      ingredient_id: string;
+      name_ar: string;
+      unit: string;
+      available_qty: string | number;
+      min_threshold: string | number;
+      stock_status: 'low' | 'critical' | 'out_of_stock';
+    }>(
+      `
+        SELECT DISTINCT
+          st.ingredient_id,
+          ing.name_ar,
+          ing.unit::text AS unit,
+          st.available_qty,
+          st.min_threshold,
+          st.stock_status::text AS stock_status
+        FROM public.order_items oi
+        JOIN public.menu_item_ingredients mii ON mii.menu_item_id = oi.menu_item_id
+        JOIN public.ingredients ing ON ing.id = mii.ingredient_id
+        JOIN public.inventory_stock st ON st.ingredient_id = mii.ingredient_id
+        WHERE oi.order_id = $1
+          AND mii.is_optional = false
+          AND st.stock_status IN ('low', 'critical', 'out_of_stock')
+      `,
+      [orderId],
+    );
+    return res.rows.map((r) => ({
+      ingredientId: r.ingredient_id,
+      nameAr: r.name_ar,
+      unit: r.unit,
+      availableQty: Number(r.available_qty),
+      minThreshold: Number(r.min_threshold),
+      stockStatus: r.stock_status,
+    }));
+  }
+
+  async findOrderCustomersByIds(orderIds: string[]): Promise<
+    {
+      orderId: string;
+      orderNumber: string;
+      customerId: string | null;
+      delayMinutes: number;
+      estimatedPrepMinutes: number;
+    }[]
+  > {
+    if (orderIds.length === 0) return [];
+    const res = await this.database.query<{
+      id: string;
+      order_number: string;
+      customer_id: string | null;
+      estimated_prep_minutes: number;
+      delay_minutes: number;
+    }>(
+      `
+        SELECT
+          o.id,
+          o.order_number,
+          o.customer_id,
+          o.estimated_prep_minutes,
+          GREATEST(
+            0,
+            FLOOR(EXTRACT(EPOCH FROM (clock_timestamp() - COALESCE(o.prep_started_at, o.placed_at))) / 60.0) - o.estimated_prep_minutes
+          )::integer AS delay_minutes
+        FROM public.orders o
+        WHERE o.id = ANY($1::uuid[])
+      `,
+      [orderIds],
+    );
+    return res.rows.map((r) => ({
+      orderId: r.id,
+      orderNumber: r.order_number,
+      customerId: r.customer_id ?? null,
+      estimatedPrepMinutes: Number(r.estimated_prep_minutes ?? 15),
+      delayMinutes: Number(r.delay_minutes ?? 0),
+    }));
   }
 }

@@ -63,6 +63,14 @@ export interface PublicMenuCategoryDto {
   availableItemsCount: number;
 }
 
+export interface PublicMenuIngredientDto {
+  id: string;
+  nameAr: string;
+  nameEn: string | null;
+  isOptional: boolean;
+  allergenInfo: string | null;
+}
+
 /**
  * نموذج الصنف العام الموجه للزبون:
  * لا يتضمن مطلقاً أي تكاليف داخلية أو هوامش ربح أو معادلات وصفات سرية.
@@ -85,6 +93,7 @@ export interface PublicMenuItemDto {
   averageRating: number;
   ratingsCount: number;
   allergens: string[];
+  ingredients?: PublicMenuIngredientDto[];
 }
 
 export interface PublicMenuCatalogDto {

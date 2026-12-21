@@ -144,6 +144,10 @@ export const automationApi = {
       | 'low_stock'
       | 'delayed_orders'
       | 'upcoming_reservations'
+      | 'reservation_no_shows'
+      | 'waitlist_expiries'
+      | 'unread_notifications'
+      | 'failed_notifications'
       | 'daily_summary'
     windowMinutes?: number
     date?: string

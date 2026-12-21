@@ -127,6 +127,13 @@ export interface BillingRepository {
   getBillingSummaryKpis(params: {
     currencyCode: string;
   }): Promise<BillingSummaryKpisDto>;
+  findOrderForBillRequest?(orderId: string): Promise<{
+    id: string;
+    orderNumber: string;
+    customerId: string | null;
+    orderStatus: string;
+    tableLabel: string | null;
+  } | null>;
 }
 
 interface QueryableClient {
@@ -1637,15 +1644,19 @@ export class PgBillingRepository implements BillingRepository {
         entityType: 'invoice',
         entityId: invoice.id,
         actionUrl: `/billing/${invoice.id}`,
-        titleAr:
-          nextInvoiceStatus === 'paid'
+        titleAr: !succeeded
+          ? `تعذر إتمام عملية الدفع للفاتورة ${invoice.invoice_number}`
+          : nextInvoiceStatus === 'paid'
             ? `سداد الفاتورة ${invoice.invoice_number} بالكامل`
             : `دفعة مسجلة على الفاتورة ${invoice.invoice_number}`,
         messageAr: succeeded
           ? `سُجّلت دفعة بقيمة ${dto.amount.toFixed(2)} ${invoice.currency_code.trim()} (${PAYMENT_METHOD_LABELS_AR[dto.paymentMethod]}). الرصيد المتبقي: ${nextBalance.remainingBalance.toFixed(2)} ${invoice.currency_code.trim()}.`
-          : `فشلت محاولة دفع بمبلغ ${dto.amount.toFixed(2)} ${invoice.currency_code.trim()}.`,
-        eventType:
-          nextInvoiceStatus === 'paid' ? 'invoice_paid' : 'payment_recorded',
+          : `تعذر إتمام عملية الدفع بمبلغ ${dto.amount.toFixed(2)} ${invoice.currency_code.trim()} (${PAYMENT_METHOD_LABELS_AR[dto.paymentMethod]}): ${dto.failureReason?.trim() || 'يرجى إعادة المحاولة أو اختيار أسلوب دفع بديل'}.`,
+        eventType: !succeeded
+          ? 'payment_failed'
+          : nextInvoiceStatus === 'paid'
+            ? 'invoice_paid'
+            : 'payment_recorded',
         extraPayload: payPayload,
       });
 
@@ -2266,6 +2277,44 @@ export class PgBillingRepository implements BillingRepository {
       netCollectedAmount: netCollected,
       totalOutstandingBalance: Number(r?.total_outstanding ?? 0),
       paymentMethodBreakdown,
+    };
+  }
+
+  async findOrderForBillRequest(orderId: string): Promise<{
+    id: string;
+    orderNumber: string;
+    customerId: string | null;
+    orderStatus: string;
+    tableLabel: string | null;
+  } | null> {
+    const res = await this.database.query<{
+      id: string;
+      order_number: string;
+      customer_id: string | null;
+      order_status: string;
+      table_label: string | null;
+    }>(
+      `
+        SELECT
+          o.id,
+          o.order_number,
+          o.customer_id,
+          o.order_status::text AS order_status,
+          rt.label AS table_label
+        FROM public.orders o
+        LEFT JOIN public.restaurant_tables rt ON rt.id = o.table_id
+        WHERE o.id = $1
+      `,
+      [orderId],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      orderNumber: r.order_number,
+      customerId: r.customer_id ?? null,
+      orderStatus: r.order_status,
+      tableLabel: r.table_label ?? null,
     };
   }
 }

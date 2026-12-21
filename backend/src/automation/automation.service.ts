@@ -705,10 +705,10 @@ export class AutomationService {
       let notified = 0;
       for (const order of delayed) {
         const batch = await this.notifications.dispatchToRoles({
-          roles: ['kitchen_staff', 'manager', 'owner'],
+          roles: ['receptionist', 'kitchen_staff', 'manager', 'owner'],
           type: 'order_delay_sla',
           titleAr: `تأخير طلب عن SLA: ${order.orderNumber}`,
-          messageAr: `تجاوز الطلب ${order.orderNumber} زمن التحضير المقدر (${order.estimatedPrepMinutes} دقيقة) بتأخير ${order.delayMinutes} دقيقة.`,
+          messageAr: `تجاوز الطلب ${order.orderNumber} زمن التحضير المقدر (${order.estimatedPrepMinutes} دقيقة) بتأخير ${order.delayMinutes} دقيقة. يرجى المتابعة الفورية مع المطبخ والزبون.`,
           priority: 'urgent',
           actionUrl: `/orders/${order.orderId}`,
           relatedEntityType: 'order',
@@ -718,6 +718,24 @@ export class AutomationService {
           dedupWindowMinutes: 15,
         });
         notified += batch.createdCount;
+
+        if (order.customerId) {
+          const custNotif = await this.notifications.createNotification({
+            userId: order.customerId,
+            type: 'order_delay_sla',
+            titleAr: `اعتذار عن تأخر تجهيز الطلب ${order.orderNumber}`,
+            messageAr: `نعتذر عن التأخير (${order.delayMinutes} دقيقة فوق الوقت المقدر بسبب ضغط المطبخ). فريق الخدمة يتابع طلبك حالياً.`,
+            priority: 'high',
+            actionUrl: `/orders/${order.orderId}`,
+            relatedEntityType: 'order',
+            relatedEntityId: order.orderId,
+            domainEvent: 'order.delayed',
+            dedupKey: `order-delayed-customer:${order.orderId}`,
+            dedupWindowMinutes: 60,
+          });
+          if (custNotif.created) notified += 1;
+        }
+
         this.emitDomainEventSafely({
           eventType: 'order.delayed',
           entityType: 'order',
@@ -735,6 +753,32 @@ export class AutomationService {
         matchedCount: delayed.length,
         notificationsCreated: notified,
         items: delayed,
+      };
+    }
+
+    if (dto.checkType === 'reservation_no_shows') {
+      return this.processOverdueNoShows(actor.id);
+    }
+
+    if (dto.checkType === 'waitlist_expiries') {
+      return this.processExpiredWaitlistHolds(actor.id);
+    }
+
+    if (dto.checkType === 'unread_notifications') {
+      const res = await this.notifications.processUnreadReminders(
+        dto.windowMinutes ?? 60,
+      );
+      return {
+        checkType: dto.checkType,
+        ...res,
+      };
+    }
+
+    if (dto.checkType === 'failed_notifications') {
+      const res = await this.notifications.retryFailedNotifications();
+      return {
+        checkType: dto.checkType,
+        ...res,
       };
     }
 
@@ -780,6 +824,155 @@ export class AutomationService {
       checkType: dto.checkType,
       notificationsCreated: batch.createdCount,
       summary,
+    };
+  }
+
+  async processOverdueNoShows(triggeredBy?: string | null) {
+    if (!this.repo.processOverdueNoShowsAndPromoteWaitlistAtomic) {
+      return {
+        checkType: 'reservation_no_shows' as const,
+        processedCount: 0,
+        promotedWaitlistCount: 0,
+        items: [],
+      };
+    }
+
+    const items = await this.repo.processOverdueNoShowsAndPromoteWaitlistAtomic(15);
+    let promotedCount = 0;
+
+    for (const item of items) {
+      await this.notifications.notifySafely(() =>
+        this.notifications.createNotification({
+          userId: item.customerId,
+          type: 'reservation_reminder',
+          titleAr: `إلغاء الحجز تلقائياً لعدم الحضور (${item.confirmationCode})`,
+          messageAr: `انقضت فترة السماح المحددة للحجز ${item.confirmationCode} وتم تحرير الطاولة تلقائياً.`,
+          priority: 'normal',
+          actionUrl: `/reservations/${item.reservationId}`,
+          relatedEntityType: 'reservation',
+          relatedEntityId: item.reservationId,
+          domainEvent: 'reservation.no_show',
+          dedupKey: `auto-noshow-cust:${item.reservationId}`,
+        }),
+      );
+
+      await this.notifications.notifySafely(() =>
+        this.notifications.dispatchToRoles({
+          roles: ['receptionist', 'manager'],
+          type: 'reservation_confirmation',
+          titleAr: `تحرير طاولة تلقائي (No-Show): ${item.confirmationCode}`,
+          messageAr: item.promotedWaitlistEntryId
+            ? `تم تسجيل عدم الحضور للحجز ${item.confirmationCode}، تحرير الطاولة ${item.releasedTableLabel ?? ''}، وترقية ضيف من قائمة الانتظار تلقائياً.`
+            : `تم تسجيل عدم الحضور للحجز ${item.confirmationCode} وإعادة الطاولة ${item.releasedTableLabel ?? ''} للقائمة المتاحة.`,
+          priority: 'normal',
+          actionUrl: `/reservations/${item.reservationId}`,
+          relatedEntityType: 'reservation',
+          relatedEntityId: item.reservationId,
+          domainEvent: 'reservation.no_show',
+          dedupKey: `auto-noshow-staff:${item.reservationId}`,
+        }),
+      );
+
+      if (item.promotedWaitlistEntryId && item.promotedCustomerId) {
+        promotedCount += 1;
+        await this.notifications.notifySafely(() =>
+          this.notifications.createNotification({
+            userId: item.promotedCustomerId!,
+            type: 'waitlist_alert',
+            titleAr: 'توفرت طاولة لك من قائمة الانتظار!',
+            messageAr: `أصبحت الطاولة ${item.releasedTableLabel ?? ''} متاحة ومخصصة لك لمدة 15 دقيقة. يرجى التوجه للاستقبال لتأكيد الجلوس.`,
+            priority: 'urgent',
+            actionUrl: '/waitlist',
+            relatedEntityType: 'waitlist_entry',
+            relatedEntityId: item.promotedWaitlistEntryId,
+            domainEvent: 'waitlist.promoted',
+            dedupKey: `waitlist-promoted:${item.promotedWaitlistEntryId}`,
+          }),
+        );
+        this.emitDomainEventSafely({
+          eventType: 'waitlist.promoted',
+          entityType: 'waitlist_entry',
+          entityId: item.promotedWaitlistEntryId,
+          triggeredBy: triggeredBy ?? null,
+          payload: {
+            tableLabel: item.releasedTableLabel,
+            source: 'auto_no_show_promotion',
+          },
+        });
+      }
+    }
+
+    return {
+      checkType: 'reservation_no_shows' as const,
+      processedCount: items.length,
+      promotedWaitlistCount: promotedCount,
+      items,
+    };
+  }
+
+  async processExpiredWaitlistHolds(triggeredBy?: string | null) {
+    if (!this.repo.processExpiredWaitlistHoldsAtomic) {
+      return {
+        checkType: 'waitlist_expiries' as const,
+        expiredCount: 0,
+        promotedWaitlistCount: 0,
+        items: [],
+      };
+    }
+
+    const items = await this.repo.processExpiredWaitlistHoldsAtomic(15);
+    let promotedCount = 0;
+
+    for (const item of items) {
+      await this.notifications.notifySafely(() =>
+        this.notifications.createNotification({
+          userId: item.expiredCustomerId,
+          type: 'waitlist_alert',
+          titleAr: 'انتهت مهلة حجز طاولة قائمة الانتظار',
+          messageAr:
+            'انقضت مهلة تأكيد الحضور للطاولة المخصصة لك من قائمة الانتظار وتم تحريرها للضيف التالي.',
+          priority: 'normal',
+          actionUrl: '/waitlist',
+          relatedEntityType: 'waitlist_entry',
+          relatedEntityId: item.expiredEntryId,
+          dedupKey: `waitlist-expired:${item.expiredEntryId}`,
+        }),
+      );
+
+      if (item.promotedWaitlistEntryId && item.promotedCustomerId) {
+        promotedCount += 1;
+        await this.notifications.notifySafely(() =>
+          this.notifications.createNotification({
+            userId: item.promotedCustomerId!,
+            type: 'waitlist_alert',
+            titleAr: 'طاولتك أصبحت جاهزة من قائمة الانتظار!',
+            messageAr: `تم تخصيص الطاولة ${item.releasedTableLabel ?? ''} لك لمدة 15 دقيقة. يرجى مراجعة الاستقبال.`,
+            priority: 'urgent',
+            actionUrl: '/waitlist',
+            relatedEntityType: 'waitlist_entry',
+            relatedEntityId: item.promotedWaitlistEntryId,
+            domainEvent: 'waitlist.promoted',
+            dedupKey: `waitlist-promoted:${item.promotedWaitlistEntryId}`,
+          }),
+        );
+        this.emitDomainEventSafely({
+          eventType: 'waitlist.promoted',
+          entityType: 'waitlist_entry',
+          entityId: item.promotedWaitlistEntryId,
+          triggeredBy: triggeredBy ?? null,
+          payload: {
+            tableLabel: item.releasedTableLabel,
+            source: 'auto_waitlist_expiry_promotion',
+          },
+        });
+      }
+    }
+
+    return {
+      checkType: 'waitlist_expiries' as const,
+      expiredCount: items.length,
+      promotedWaitlistCount: promotedCount,
+      items,
     };
   }
 }

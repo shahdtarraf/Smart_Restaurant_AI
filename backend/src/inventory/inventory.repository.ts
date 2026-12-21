@@ -1838,7 +1838,41 @@ export class PgInventoryRepository implements InventoryRepository {
     const titleAr = `بلاغ نقص تشغيلي من المطبخ${stationText}: ${stock.nameAr}`;
     const messageAr = `${dto.notes.trim()} — أُرسل بواسطة ${actorName}`;
 
+    const isOutOfStock = dto.urgency === 'out_of_stock';
+    const shouldDisableLinkedItems =
+      isOutOfStock &&
+      (dto.disableLinkedItems === true ||
+        (dto.disableLinkedItems !== false && stock.availableQty <= 0));
+
     return this.database.withTransaction(async (client) => {
+      let disabledMenuItems: { id: string; nameAr: string }[] = [];
+
+      if (shouldDisableLinkedItems) {
+        const disabledRes = await client.query<{ id: string; name_ar: string }>(
+          `
+            UPDATE public.menu_items mi
+               SET is_available = false,
+                   auto_disabled_reason = $2
+             WHERE mi.is_available = true
+               AND mi.id IN (
+                 SELECT DISTINCT mii.menu_item_id
+                   FROM public.menu_item_ingredients mii
+                  WHERE mii.ingredient_id = $1
+                    AND mii.is_optional = false
+               )
+             RETURNING mi.id, mi.name_ar
+          `,
+          [
+            dto.ingredientId,
+            `إيقاف تلقائي من المطبخ بسبب نفاد المكون "${stock.nameAr}" (${dto.notes.trim().slice(0, 140)})`,
+          ],
+        );
+        disabledMenuItems = disabledRes.rows.map((r) => ({
+          id: r.id,
+          nameAr: r.name_ar,
+        }));
+      }
+
       const recipientsRes = await client.query<{ id: string }>(
         `
           SELECT id
@@ -1897,7 +1931,9 @@ export class PgInventoryRepository implements InventoryRepository {
             userId,
             notifType,
             titleAr,
-            messageAr,
+            disabledMenuItems.length > 0
+              ? `${messageAr} — تم إيقاف ${disabledMenuItems.length} صنف مرتبط مؤقتاً`
+              : messageAr,
             dto.ingredientId,
             JSON.stringify({
               source: 'kitchen_shortage_report',
@@ -1905,6 +1941,7 @@ export class PgInventoryRepository implements InventoryRepository {
               actorName,
               station: dto.station ?? null,
               urgency: dto.urgency ?? 'low_stock',
+              disabledMenuItems,
             }),
           ],
         );
@@ -1919,12 +1956,16 @@ export class PgInventoryRepository implements InventoryRepository {
         ingredientNameAr: stock.nameAr,
         type: notifType,
         titleAr,
-        messageAr,
+        messageAr:
+          disabledMenuItems.length > 0
+            ? `${messageAr} — تم إيقاف ${disabledMenuItems.length} صنف مرتبط مؤقتاً`
+            : messageAr,
         source: 'kitchen_shortage_report',
         reportedOrActedByName: actorName,
         isAcknowledged: false,
         acknowledgedAt: null,
         createdAt: toIso(primaryInserted!.created_at) ?? new Date().toISOString(),
+        disabledMenuItems,
       };
     });
   }

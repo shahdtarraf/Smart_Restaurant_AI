@@ -133,13 +133,16 @@ export class AnalyticsService {
     query: AnalyticsRangeQueryDto,
   ): Promise<AnalyticsOverviewDto> {
     const range = this.resolveRange(query);
-    const [sales, inventory, menuPerformance, reservations, billing] =
+    const [sales, inventory, menuPerformance, reservations, billing, extras] =
       await Promise.all([
         this.repo.getSalesAnalytics(range, query.granularity ?? 'day'),
         this.repo.getInventoryAnalytics(range),
         this.repo.getMenuPerformance(range),
         this.repo.getReservationsAnalytics(range),
         this.repo.getBillingAnalytics(range),
+        this.repo.getOperationalOverviewExtras
+          ? this.repo.getOperationalOverviewExtras(range)
+          : Promise.resolve(undefined),
       ]);
 
     return {
@@ -150,6 +153,9 @@ export class AnalyticsService {
       menuPerformance,
       reservations,
       billing,
+      customerSatisfaction: extras?.customerSatisfaction,
+      kitchenWorkload: extras?.kitchenWorkload,
+      workflowSummary: extras?.workflowSummary,
       accountingDisclaimerAr: menuPerformance.accountingDisclaimerAr,
     };
   }

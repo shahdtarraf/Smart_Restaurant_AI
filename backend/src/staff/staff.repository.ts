@@ -40,6 +40,10 @@ import {
   type StaffScheduleDto,
   type SwapRequestStatus,
 } from './staff.types.js';
+import type {
+  ExistingShiftWindow,
+  HistoricalHourlyDemandPoint,
+} from './smart-scheduler.engine.js';
 
 export const STAFF_REPOSITORY = Symbol('STAFF_REPOSITORY');
 
@@ -111,6 +115,34 @@ export interface StaffRepository {
   createShiftAtomic(input: CreateShiftPersistenceInput): Promise<ShiftDto>;
   updateShiftAtomic(input: UpdateShiftPersistenceInput): Promise<ShiftDto>;
   cancelShiftAtomic(shiftId: string, reason?: string): Promise<ShiftDto>;
+  listAllAvailabilities?(): Promise<EmployeeAvailabilitySlotDto[]>;
+  listExistingShiftWindows?(
+    periodStart: string,
+    periodEnd: string,
+  ): Promise<ExistingShiftWindow[]>;
+  listHistoricalHourlyDemand?(
+    timezone: string,
+  ): Promise<HistoricalHourlyDemandPoint[]>;
+  saveSmartScheduleDraftAtomic?(params: {
+    actorId: string;
+    title: string;
+    periodStart: string;
+    periodEnd: string;
+    scheduleType: SchedulePeriodType;
+    notes?: string | null;
+    peakForecastSummary: Record<string, unknown>;
+    shifts: {
+      employeeId: string;
+      shiftDate: string;
+      startAtIso: string;
+      endAtIso: string;
+      assignedRole: UserRole;
+      station: string | null;
+      expectedWorkloadScore: number;
+      notes: string | null;
+    }[];
+    rules: ShiftWindowRuleConfig;
+  }): Promise<{ schedule: StaffScheduleDto; persistedShiftsCount: number }>;
   listSwapRequests(params: {
     actor: AuthenticatedUser;
     query: ListSwapsQueryDto;
@@ -151,7 +183,12 @@ function toIso(v: Date | string | null | undefined): string | null {
 }
 
 function toDateStr(v: Date | string): string {
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (v instanceof Date) {
+    const y = v.getFullYear();
+    const m = String(v.getMonth() + 1).padStart(2, '0');
+    const d = String(v.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
   return String(v).slice(0, 10);
 }
 
@@ -237,6 +274,7 @@ const SHIFT_SELECT_SQL = `
     s.end_at,
     s.assigned_role,
     s.station,
+    s.expected_workload_score,
     s.status,
     s.notes,
     s.created_at
@@ -261,6 +299,7 @@ interface ShiftJoinedRow extends pg.QueryResultRow {
   end_at: Date | string;
   assigned_role: UserRole;
   station: string | null;
+  expected_workload_score: string | number | null;
   status: ShiftLifecycleStatus;
   notes: string | null;
   created_at: Date | string;
@@ -288,6 +327,11 @@ function mapShiftRow(r: ShiftJoinedRow): ShiftDto {
     durationHours,
     assignedRole: r.assigned_role,
     station: r.station,
+    expectedWorkloadScore:
+      r.expected_workload_score !== null &&
+      r.expected_workload_score !== undefined
+        ? Number(r.expected_workload_score)
+        : null,
     status: r.status,
     statusLabelAr: SHIFT_STATUS_LABELS_AR[r.status] ?? r.status,
     notes: r.notes,
@@ -1018,6 +1062,8 @@ export class PgStaffRepository implements StaffRepository {
       period_end: Date | string;
       schedule_type: SchedulePeriodType;
       status: ScheduleLifecycleStatus;
+      generated_by_ai: boolean;
+      peak_forecast_summary: Record<string, unknown> | null;
       notes: string | null;
       published_at: Date | string | null;
       created_at: Date | string;
@@ -1032,6 +1078,8 @@ export class PgStaffRepository implements StaffRepository {
           sc.period_end,
           sc.schedule_type,
           sc.status,
+          sc.generated_by_ai,
+          sc.peak_forecast_summary,
           sc.notes,
           sc.published_at,
           sc.created_at,
@@ -1055,6 +1103,8 @@ export class PgStaffRepository implements StaffRepository {
       scheduleType: r.schedule_type,
       status: r.status,
       statusLabelAr: SCHEDULE_STATUS_LABELS_AR[r.status] ?? r.status,
+      generatedByAi: Boolean(r.generated_by_ai),
+      peakForecastSummary: r.peak_forecast_summary ?? {},
       notes: r.notes,
       shiftsCount: Number(r.shifts_cnt ?? 0),
       totalScheduledHours: round2(Number(r.total_hours ?? 0)),
@@ -1071,6 +1121,8 @@ export class PgStaffRepository implements StaffRepository {
       period_end: Date | string;
       schedule_type: SchedulePeriodType;
       status: ScheduleLifecycleStatus;
+      generated_by_ai: boolean;
+      peak_forecast_summary: Record<string, unknown> | null;
       notes: string | null;
       published_at: Date | string | null;
       created_at: Date | string;
@@ -1085,6 +1137,8 @@ export class PgStaffRepository implements StaffRepository {
           sc.period_end,
           sc.schedule_type,
           sc.status,
+          sc.generated_by_ai,
+          sc.peak_forecast_summary,
           sc.notes,
           sc.published_at,
           sc.created_at,
@@ -1107,6 +1161,8 @@ export class PgStaffRepository implements StaffRepository {
       scheduleType: r.schedule_type,
       status: r.status,
       statusLabelAr: SCHEDULE_STATUS_LABELS_AR[r.status] ?? r.status,
+      generatedByAi: Boolean(r.generated_by_ai),
+      peakForecastSummary: r.peak_forecast_summary ?? {},
       notes: r.notes,
       shiftsCount: Number(r.shifts_cnt ?? 0),
       totalScheduledHours: round2(Number(r.total_hours ?? 0)),
@@ -2013,5 +2069,241 @@ export class PgStaffRepository implements StaffRepository {
       if (!cancelled) throw new NotFoundException('SWAP_NOT_FOUND');
       return cancelled;
     });
+  }
+
+  async listAllAvailabilities(): Promise<EmployeeAvailabilitySlotDto[]> {
+    const res = await this.database.query<{
+      id: string;
+      employee_id: string;
+      day_of_week: number | null;
+      specific_date: Date | string | null;
+      start_time: string;
+      end_time: string;
+      is_available: boolean;
+      preference_weight: number;
+      notes: string | null;
+    }>(
+      `
+        SELECT
+          id,
+          employee_id,
+          day_of_week,
+          specific_date::text AS specific_date,
+          start_time::text,
+          end_time::text,
+          is_available,
+          preference_weight,
+          notes
+        FROM public.employee_availability
+        ORDER BY employee_id ASC, specific_date ASC NULLS FIRST, day_of_week ASC NULLS FIRST, start_time ASC
+      `,
+    );
+
+    return res.rows.map((r) => ({
+      id: r.id,
+      employeeId: r.employee_id,
+      dayOfWeek: r.day_of_week !== null ? Number(r.day_of_week) : null,
+      specificDate: r.specific_date ? toDateStr(r.specific_date) : null,
+      startTime: r.start_time.slice(0, 5),
+      endTime: r.end_time.slice(0, 5),
+      isAvailable: Boolean(r.is_available),
+      preferenceWeight: Number(r.preference_weight ?? 1),
+      notes: r.notes,
+    }));
+  }
+
+  async listExistingShiftWindows(
+    periodStart: string,
+    periodEnd: string,
+  ): Promise<ExistingShiftWindow[]> {
+    const res = await this.database.query<{
+      id: string;
+      employee_id: string;
+      shift_date: Date | string;
+      start_at: Date | string;
+      end_at: Date | string;
+    }>(
+      `
+        SELECT id, employee_id, shift_date, start_at, end_at
+        FROM public.shifts
+        WHERE status IN ('scheduled', 'confirmed', 'in_progress')
+          AND shift_date >= ($1::date - interval '7 days')::date
+          AND shift_date <= ($2::date + interval '7 days')::date
+      `,
+      [periodStart, periodEnd],
+    );
+
+    return res.rows.map((r) => ({
+      shiftId: r.id,
+      employeeId: r.employee_id,
+      shiftDate: toDateStr(r.shift_date),
+      startAtMs: Date.parse(toIso(r.start_at) ?? new Date().toISOString()),
+      endAtMs: Date.parse(toIso(r.end_at) ?? new Date().toISOString()),
+    }));
+  }
+
+  async listHistoricalHourlyDemand(
+    timezone: string,
+  ): Promise<HistoricalHourlyDemandPoint[]> {
+    const res = await this.database.query<{
+      dow: number;
+      hr: number;
+      avg_orders: string | number;
+    }>(
+      `
+        WITH daily_hourly AS (
+          SELECT
+            DATE(placed_at AT TIME ZONE $1) AS local_date,
+            EXTRACT(DOW FROM placed_at AT TIME ZONE $1)::int AS dow,
+            EXTRACT(HOUR FROM placed_at AT TIME ZONE $1)::int AS hr,
+            COUNT(*)::numeric AS orders_cnt
+          FROM public.orders
+          WHERE order_status <> 'cancelled'
+            AND placed_at >= now() - interval '60 days'
+          GROUP BY 1, 2, 3
+        )
+        SELECT
+          dow,
+          hr,
+          ROUND(AVG(orders_cnt)::numeric, 2) AS avg_orders
+        FROM daily_hourly
+        GROUP BY dow, hr
+        ORDER BY dow ASC, hr ASC
+      `,
+      [timezone],
+    );
+
+    return res.rows.map((r) => ({
+      dayOfWeek: Number(r.dow),
+      hour: Number(r.hr),
+      avgOrders: Number(r.avg_orders),
+    }));
+  }
+
+  async saveSmartScheduleDraftAtomic(params: {
+    actorId: string;
+    title: string;
+    periodStart: string;
+    periodEnd: string;
+    scheduleType: SchedulePeriodType;
+    notes?: string | null;
+    peakForecastSummary: Record<string, unknown>;
+    shifts: {
+      employeeId: string;
+      shiftDate: string;
+      startAtIso: string;
+      endAtIso: string;
+      assignedRole: UserRole;
+      station: string | null;
+      expectedWorkloadScore: number;
+      notes: string | null;
+    }[];
+    rules: ShiftWindowRuleConfig;
+  }): Promise<{ schedule: StaffScheduleDto; persistedShiftsCount: number }> {
+    const scheduleId = await this.database.withTransaction(async (client) => {
+      const schedRes = await client.query<{ id: string }>(
+        `
+          INSERT INTO public.staff_schedules (
+            title,
+            period_start,
+            period_end,
+            schedule_type,
+            status,
+            generated_by_ai,
+            peak_forecast_summary,
+            notes,
+            created_by
+          )
+          VALUES (
+            $1,
+            $2::date,
+            $3::date,
+            $4::public.schedule_period_type,
+            'draft',
+            true,
+            $5::jsonb,
+            $6,
+            $7
+          )
+          RETURNING id
+        `,
+        [
+          params.title.trim(),
+          params.periodStart,
+          params.periodEnd,
+          params.scheduleType,
+          JSON.stringify(params.peakForecastSummary),
+          params.notes?.trim() || null,
+          params.actorId,
+        ],
+      );
+
+      const newScheduleId = schedRes.rows[0].id;
+      let persisted = 0;
+
+      for (const s of params.shifts) {
+        try {
+          await client.query('SAVEPOINT sp_smart_shift');
+          await this.assertShiftAssignmentValidTx(client, {
+            employeeId: s.employeeId,
+            startAtIso: s.startAtIso,
+            endAtIso: s.endAtIso,
+            rules: params.rules,
+          });
+          await client.query(
+            `
+              INSERT INTO public.shifts (
+                schedule_id,
+                employee_id,
+                shift_date,
+                start_at,
+                end_at,
+                assigned_role,
+                station,
+                expected_workload_score,
+                status,
+                notes
+              )
+              VALUES (
+                $1,
+                $2,
+                $3::date,
+                $4::timestamptz,
+                $5::timestamptz,
+                $6::public.user_role,
+                $7,
+                $8,
+                'scheduled',
+                $9
+              )
+            `,
+            [
+              newScheduleId,
+              s.employeeId,
+              s.shiftDate,
+              s.startAtIso,
+              s.endAtIso,
+              s.assignedRole,
+              s.station,
+              s.expectedWorkloadScore,
+              s.notes,
+            ],
+          );
+          await client.query('RELEASE SAVEPOINT sp_smart_shift');
+          persisted += 1;
+        } catch {
+          await client.query('ROLLBACK TO SAVEPOINT sp_smart_shift');
+        }
+      }
+
+      return { id: newScheduleId, persisted };
+    });
+
+    const loaded = await this.findScheduleById(scheduleId.id);
+    if (!loaded) throw new Error('Failed to load smart draft schedule');
+    return {
+      schedule: loaded,
+      persistedShiftsCount: scheduleId.persisted,
+    };
   }
 }

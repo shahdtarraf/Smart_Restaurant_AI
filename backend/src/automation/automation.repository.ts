@@ -7,6 +7,8 @@ import {
 import { DatabaseService } from '../database/database.module.js';
 import type { ListAutomationLogsQueryDto } from './automation.schemas.js';
 import type {
+  AutoNoShowResultItemDto,
+  AutoWaitlistExpiryResultItemDto,
   AutomationExecutionLogDto,
   DailyRestaurantSummaryDto,
   DelayedOrderAlertCandidateDto,
@@ -98,6 +100,12 @@ export interface AutomationRepository {
     queuePosition: number | null;
     estimatedWaitMinutes: number | null;
   } | null>;
+  processOverdueNoShowsAndPromoteWaitlistAtomic?(
+    waitlistHoldMinutes?: number,
+  ): Promise<AutoNoShowResultItemDto[]>;
+  processExpiredWaitlistHoldsAtomic?(
+    waitlistHoldMinutes?: number,
+  ): Promise<AutoWaitlistExpiryResultItemDto[]>;
 }
 
 interface AiLogRow extends pg.QueryResultRow {
@@ -482,6 +490,7 @@ export class PgAutomationRepository implements AutomationRepository {
     const res = await this.database.query<{
       id: string;
       order_number: string;
+      customer_id: string | null;
       order_type: string;
       order_status: string;
       table_number: number | null;
@@ -493,6 +502,7 @@ export class PgAutomationRepository implements AutomationRepository {
         SELECT
           o.id,
           o.order_number,
+          o.customer_id,
           o.order_type::text AS order_type,
           o.order_status::text AS order_status,
           t.table_number,
@@ -513,6 +523,7 @@ export class PgAutomationRepository implements AutomationRepository {
     return res.rows.map((r) => ({
       orderId: r.id,
       orderNumber: r.order_number,
+      customerId: r.customer_id ?? null,
       orderType: r.order_type,
       orderStatus: r.order_status,
       tableNumber: r.table_number === null ? null : Number(r.table_number),
@@ -786,5 +797,290 @@ export class PgAutomationRepository implements AutomationRepository {
           ? null
           : Number(row.estimated_wait_minutes),
     };
+  }
+
+  /**
+   * يعالج الحجوزات التي تجاوزت فترة السماح (No-Show) ذرياً، يحرر الطاولة،
+   * ويرقّي تلقائياً أول ضيف مؤهل في قائمة الانتظار دون أي تخصيص مكرر (UC-08 / AD-4 / SD-3).
+   */
+  async processOverdueNoShowsAndPromoteWaitlistAtomic(
+    waitlistHoldMinutes = 15,
+  ): Promise<AutoNoShowResultItemDto[]> {
+    return this.database.withTransaction(async (client) => {
+      const overdueRes = await client.query<{
+        id: string;
+        confirmation_code: string;
+        customer_id: string;
+        party_size: number;
+        table_id: string | null;
+      }>(
+        `
+          SELECT id, confirmation_code, customer_id, party_size, table_id
+          FROM public.reservations
+          WHERE status IN ('confirmed', 'reminded')
+            AND clock_timestamp() >= (reserved_from + make_interval(mins => grace_period_minutes))
+          ORDER BY reserved_from ASC
+          LIMIT 25
+          FOR UPDATE SKIP LOCKED
+        `,
+      );
+
+      const results: AutoNoShowResultItemDto[] = [];
+
+      for (const r of overdueRes.rows) {
+        await client.query(
+          `
+            UPDATE public.reservations
+               SET status = 'no_show',
+                   cancellation_reason = COALESCE(cancellation_reason, 'عدم حضور تلقائي بعد انقضاء فترة السماح')
+             WHERE id = $1
+          `,
+          [r.id],
+        );
+
+        let releasedTableId: string | null = null;
+        let releasedTableLabel: string | null = null;
+        let promotedWaitlistEntryId: string | null = null;
+        let promotedCustomerId: string | null = null;
+
+        if (r.table_id) {
+          const tblRes = await client.query<{
+            id: string;
+            label: string;
+            capacity: number;
+            zone: string;
+            status: string;
+            is_active: boolean;
+          }>(
+            `
+              SELECT id, label, capacity, zone::text AS zone, status::text AS status, is_active
+              FROM public.restaurant_tables
+              WHERE id = $1
+              FOR UPDATE
+            `,
+            [r.table_id],
+          );
+
+          const tbl = tblRes.rows[0];
+          if (tbl && tbl.is_active && tbl.status !== 'occupied' && tbl.status !== 'out_of_service') {
+            const imminentBookingRes = await client.query<{ cnt: string }>(
+              `
+                SELECT COUNT(*)::text AS cnt
+                FROM public.reservations
+                WHERE table_id = $1
+                  AND id <> $2
+                  AND status IN ('pending', 'confirmed', 'reminded', 'seated')
+                  AND reserved_from <= clock_timestamp() + interval '45 minutes'
+                  AND reserved_until > clock_timestamp()
+              `,
+              [tbl.id, r.id],
+            );
+
+            const activeHoldRes = await client.query<{ cnt: string }>(
+              `
+                SELECT COUNT(*)::text AS cnt
+                FROM public.waitlist_entries
+                WHERE assigned_table_id = $1
+                  AND status = 'notified'
+                  AND (expires_at IS NULL OR expires_at > clock_timestamp())
+              `,
+              [tbl.id],
+            );
+
+            if (
+              Number(imminentBookingRes.rows[0]?.cnt ?? 0) === 0 &&
+              Number(activeHoldRes.rows[0]?.cnt ?? 0) === 0
+            ) {
+              releasedTableId = tbl.id;
+              releasedTableLabel = tbl.label;
+
+              const candRes = await client.query<{
+                id: string;
+                customer_id: string;
+              }>(
+                `
+                  SELECT id, customer_id
+                  FROM public.waitlist_entries
+                  WHERE status = 'waiting'
+                    AND party_size <= $1
+                  ORDER BY
+                    CASE WHEN preferred_zone::text = $2 THEN 0 ELSE 1 END ASC,
+                    COALESCE(queue_position, 999999) ASC,
+                    requested_for ASC
+                  LIMIT 1
+                  FOR UPDATE SKIP LOCKED
+                `,
+                [tbl.capacity, tbl.zone],
+              );
+
+              const cand = candRes.rows[0];
+              if (cand) {
+                await client.query(
+                  `
+                    UPDATE public.waitlist_entries
+                       SET status = 'notified',
+                           assigned_table_id = $2,
+                           notified_at = clock_timestamp(),
+                           expires_at = clock_timestamp() + make_interval(mins => $3::int)
+                     WHERE id = $1
+                  `,
+                  [cand.id, tbl.id, Math.max(5, waitlistHoldMinutes)],
+                );
+                await client.query(
+                  `UPDATE public.restaurant_tables SET status = 'reserved' WHERE id = $1`,
+                  [tbl.id],
+                );
+                promotedWaitlistEntryId = cand.id;
+                promotedCustomerId = cand.customer_id;
+              } else {
+                await client.query(
+                  `UPDATE public.restaurant_tables SET status = 'available' WHERE id = $1`,
+                  [tbl.id],
+                );
+              }
+            }
+          }
+        }
+
+        results.push({
+          reservationId: r.id,
+          confirmationCode: r.confirmation_code,
+          customerId: r.customer_id,
+          partySize: Number(r.party_size),
+          releasedTableId,
+          releasedTableLabel,
+          promotedWaitlistEntryId,
+          promotedCustomerId,
+        });
+      }
+
+      return results;
+    });
+  }
+
+  /**
+   * ينهي مهلة حجوزات قائمة الانتظار المنتهية (notified -> expired) ذرياً ويحرر الطاولة أو يرقّي الضيف التالي.
+   */
+  async processExpiredWaitlistHoldsAtomic(
+    waitlistHoldMinutes = 15,
+  ): Promise<AutoWaitlistExpiryResultItemDto[]> {
+    return this.database.withTransaction(async (client) => {
+      const expiredRes = await client.query<{
+        id: string;
+        customer_id: string;
+        assigned_table_id: string | null;
+      }>(
+        `
+          SELECT id, customer_id, assigned_table_id
+          FROM public.waitlist_entries
+          WHERE status = 'notified'
+            AND expires_at IS NOT NULL
+            AND expires_at <= clock_timestamp()
+          ORDER BY expires_at ASC
+          LIMIT 25
+          FOR UPDATE SKIP LOCKED
+        `,
+      );
+
+      const results: AutoWaitlistExpiryResultItemDto[] = [];
+
+      for (const w of expiredRes.rows) {
+        await client.query(
+          `
+            UPDATE public.waitlist_entries
+               SET status = 'expired',
+                   assigned_table_id = NULL
+             WHERE id = $1
+          `,
+          [w.id],
+        );
+
+        let releasedTableId: string | null = null;
+        let releasedTableLabel: string | null = null;
+        let promotedWaitlistEntryId: string | null = null;
+        let promotedCustomerId: string | null = null;
+
+        if (w.assigned_table_id) {
+          const tblRes = await client.query<{
+            id: string;
+            label: string;
+            capacity: number;
+            zone: string;
+            status: string;
+            is_active: boolean;
+          }>(
+            `
+              SELECT id, label, capacity, zone::text AS zone, status::text AS status, is_active
+              FROM public.restaurant_tables
+              WHERE id = $1
+              FOR UPDATE
+            `,
+            [w.assigned_table_id],
+          );
+
+          const tbl = tblRes.rows[0];
+          if (tbl && tbl.is_active && tbl.status !== 'occupied' && tbl.status !== 'out_of_service') {
+            releasedTableId = tbl.id;
+            releasedTableLabel = tbl.label;
+
+            const candRes = await client.query<{
+              id: string;
+              customer_id: string;
+            }>(
+              `
+                SELECT id, customer_id
+                FROM public.waitlist_entries
+                WHERE status = 'waiting'
+                  AND party_size <= $1
+                ORDER BY
+                  CASE WHEN preferred_zone::text = $2 THEN 0 ELSE 1 END ASC,
+                  COALESCE(queue_position, 999999) ASC,
+                  requested_for ASC
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+              `,
+              [tbl.capacity, tbl.zone],
+            );
+
+            const cand = candRes.rows[0];
+            if (cand) {
+              await client.query(
+                `
+                  UPDATE public.waitlist_entries
+                     SET status = 'notified',
+                         assigned_table_id = $2,
+                         notified_at = clock_timestamp(),
+                         expires_at = clock_timestamp() + make_interval(mins => $3::int)
+                   WHERE id = $1
+                `,
+                [cand.id, tbl.id, Math.max(5, waitlistHoldMinutes)],
+              );
+              await client.query(
+                `UPDATE public.restaurant_tables SET status = 'reserved' WHERE id = $1`,
+                [tbl.id],
+              );
+              promotedWaitlistEntryId = cand.id;
+              promotedCustomerId = cand.customer_id;
+            } else {
+              await client.query(
+                `UPDATE public.restaurant_tables SET status = 'available' WHERE id = $1`,
+                [tbl.id],
+              );
+            }
+          }
+        }
+
+        results.push({
+          expiredEntryId: w.id,
+          expiredCustomerId: w.customer_id,
+          releasedTableId,
+          releasedTableLabel,
+          promotedWaitlistEntryId,
+          promotedCustomerId,
+        });
+      }
+
+      return results;
+    });
   }
 }

@@ -216,6 +216,7 @@ export function submitKitchenShortageReportApi(payload: {
   urgency?: 'low_stock' | 'out_of_stock'
   station?: string | null
   notes: string
+  disableLinkedItems?: boolean
 }): Promise<InventoryAlertHistoryItem> {
   return apiPost<InventoryAlertHistoryItem>(
     '/inventory/shortage-reports',

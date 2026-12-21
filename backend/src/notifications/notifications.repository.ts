@@ -57,6 +57,37 @@ export interface NotificationsRepository {
     roles: UserRole[],
     excludeUserIds?: string[],
   ): Promise<string[]>;
+  claimUnreadNotificationsForReminder?(
+    olderThanMinutes: number,
+    limit?: number,
+  ): Promise<
+    {
+      id: string;
+      userId: string;
+      type: NotificationCategory;
+      titleAr: string;
+      messageAr: string;
+      actionUrl: string | null;
+      relatedEntityType: string | null;
+      relatedEntityId: string | null;
+    }[]
+  >;
+  listFailedRetryableNotifications?(
+    limit?: number,
+  ): Promise<
+    {
+      id: string;
+      userId: string;
+      type: NotificationCategory;
+      retryCount: number;
+      maxRetries: number;
+    }[]
+  >;
+  recordDeliveryRetryOutcome?(params: {
+    notificationId: string;
+    succeeded: boolean;
+    errorMessage?: string | null;
+  }): Promise<void>;
 }
 
 interface QueryableClient {
@@ -776,5 +807,151 @@ export class PgNotificationsRepository implements NotificationsRepository {
       [roles, excludeUserIds],
     );
     return res.rows.map((r) => r.id);
+  }
+
+  /**
+   * يلتقط ذرياً الإشعارات غير المقروءة التي مضى عليها أكثر من المدة المحددة (افتراضياً 60 دقيقة وفق AD-6)
+   * ويختم reminder_sent_at لمنع تكرار التذكير.
+   */
+  async claimUnreadNotificationsForReminder(
+    olderThanMinutes: number,
+    limit = 50,
+  ): Promise<
+    {
+      id: string;
+      userId: string;
+      type: NotificationCategory;
+      titleAr: string;
+      messageAr: string;
+      actionUrl: string | null;
+      relatedEntityType: string | null;
+      relatedEntityId: string | null;
+    }[]
+  > {
+    return this.database.withTransaction(async (client) => {
+      const res = await client.query<{
+        id: string;
+        user_id: string;
+        type: NotificationCategory;
+        title_ar: string;
+        message_ar: string;
+        action_url: string | null;
+        related_entity_type: string | null;
+        related_entity_id: string | null;
+      }>(
+        `
+          WITH due AS (
+            SELECT n.id
+            FROM public.notifications n
+            JOIN public.users u ON u.id = n.user_id
+            WHERE n.is_read = false
+              AND n.delivery_status = 'sent'
+              AND n.reminder_sent_at IS NULL
+              AND u.account_status = 'active'
+              AND u.notifications_enabled = true
+              AND COALESCE(n.related_entity_type, '') <> 'notification_preferences'
+              AND COALESCE(n.payload ->> 'isReminder', 'false') <> 'true'
+              AND COALESCE(n.payload ->> 'auditOnly', 'false') <> 'true'
+              AND n.created_at <= clock_timestamp() - make_interval(mins => $1::int)
+              AND n.created_at >= clock_timestamp() - interval '24 hours'
+            ORDER BY n.created_at ASC
+            LIMIT $2
+            FOR UPDATE OF n SKIP LOCKED
+          )
+          UPDATE public.notifications target
+             SET reminder_sent_at = clock_timestamp()
+            FROM due
+           WHERE target.id = due.id
+          RETURNING
+            target.id,
+            target.user_id,
+            target.type,
+            target.title_ar,
+            target.message_ar,
+            target.action_url,
+            target.related_entity_type,
+            target.related_entity_id
+        `,
+        [Math.max(1, Math.floor(olderThanMinutes)), Math.max(1, limit)],
+      );
+
+      return res.rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        type: r.type,
+        titleAr: r.title_ar,
+        messageAr: r.message_ar,
+        actionUrl: r.action_url,
+        relatedEntityType: r.related_entity_type,
+        relatedEntityId: r.related_entity_id,
+      }));
+    });
+  }
+
+  async listFailedRetryableNotifications(limit = 50): Promise<
+    {
+      id: string;
+      userId: string;
+      type: NotificationCategory;
+      retryCount: number;
+      maxRetries: number;
+    }[]
+  > {
+    const res = await this.database.query<{
+      id: string;
+      user_id: string;
+      type: NotificationCategory;
+      retry_count: number;
+      max_retries: number;
+    }>(
+      `
+        SELECT id, user_id, type, retry_count, max_retries
+        FROM public.notifications
+        WHERE delivery_status = 'failed'
+          AND retry_count < max_retries
+        ORDER BY created_at ASC
+        LIMIT $1
+      `,
+      [Math.max(1, limit)],
+    );
+
+    return res.rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      type: r.type,
+      retryCount: Number(r.retry_count),
+      maxRetries: Number(r.max_retries),
+    }));
+  }
+
+  async recordDeliveryRetryOutcome(params: {
+    notificationId: string;
+    succeeded: boolean;
+    errorMessage?: string | null;
+  }): Promise<void> {
+    if (params.succeeded) {
+      await this.database.query(
+        `
+          UPDATE public.notifications
+             SET delivery_status = 'sent',
+                 retry_count = LEAST(max_retries, retry_count + 1),
+                 sent_at = COALESCE(sent_at, clock_timestamp()),
+                 last_error = NULL
+           WHERE id = $1
+        `,
+        [params.notificationId],
+      );
+    } else {
+      await this.database.query(
+        `
+          UPDATE public.notifications
+             SET delivery_status = 'failed',
+                 retry_count = LEAST(max_retries, retry_count + 1),
+                 last_error = $2
+           WHERE id = $1
+        `,
+        [params.notificationId, params.errorMessage ?? 'Delivery failed'],
+      );
+    }
   }
 }

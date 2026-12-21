@@ -19,6 +19,8 @@ import {
   createInvoiceSchema,
   type ListInvoicesQueryDto,
   listInvoicesQuerySchema,
+  type RequestBillDto,
+  requestBillSchema,
   type VoidInvoiceDto,
   voidInvoiceSchema,
 } from './billing.schemas.js';
@@ -31,6 +33,7 @@ import type {
   InvoiceSummaryDto,
   OperationsFinancialReportDto,
   PaginatedResult,
+  RequestBillResultDto,
 } from './billing.types.js';
 
 @Controller('billing')
@@ -65,6 +68,16 @@ export class BillingController {
       search,
       includeInvoiced: includeInvoiced === 'true',
     });
+  }
+
+  @Post('request-bill')
+  @Roles('customer', 'receptionist', 'manager', 'owner')
+  @HttpCode(HttpStatus.OK)
+  requestBill(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new JoiValidationPipe(requestBillSchema)) body: RequestBillDto,
+  ): Promise<RequestBillResultDto> {
+    return this.billingService.requestBill(actor, body);
   }
 
   @Post('invoices')

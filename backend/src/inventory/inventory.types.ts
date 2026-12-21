@@ -207,6 +207,7 @@ export interface InventoryAlertHistoryItemDto {
   isAcknowledged: boolean;
   acknowledgedAt: string | null;
   createdAt: string;
+  disabledMenuItems?: { id: string; nameAr: string }[];
 }
 
 export interface SupplierEvaluationMetricsDto {

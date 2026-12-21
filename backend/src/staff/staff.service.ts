@@ -21,11 +21,13 @@ import {
 } from './staff.repository.js';
 import type {
   CancelShiftDto,
+  CheckShiftConflictDto,
   CreateEmployeeProfileDto,
   CreateScheduleDto,
   CreateShiftDto,
   CreateShiftTemplateDto,
   CreateSwapRequestDto,
+  GenerateSmartScheduleDto,
   ListSchedulesQueryDto,
   ListShiftsQueryDto,
   ListSwapsQueryDto,
@@ -38,13 +40,17 @@ import type {
 import type {
   EmployeeAvailabilitySlotDto,
   MyScheduleDto,
+  ShiftConflictCheckResponseDto,
   ShiftDto,
   ShiftSwapRequestDto,
   ShiftTemplateDto,
+  SmartScheduleAlternativeDto,
+  SmartScheduleProposalResponseDto,
   StaffMemberDto,
   StaffPeerSummaryDto,
   StaffScheduleDto,
 } from './staff.types.js';
+import { generateSmartScheduleProposal } from './smart-scheduler.engine.js';
 
 export const BUILT_IN_SHIFT_TEMPLATES: readonly ShiftTemplateDto[] = [
   {
@@ -297,6 +303,258 @@ export class StaffSchedulingService {
   ): Promise<StaffScheduleDto> {
     this.assertEnabled();
     return this.repo.createSchedule(actor.id, dto);
+  }
+
+  async generateSmartScheduleProposal(
+    actor: AuthenticatedUser,
+    dto: GenerateSmartScheduleDto,
+  ): Promise<SmartScheduleProposalResponseDto> {
+    this.assertEnabled();
+    if (dto.periodEnd < dto.periodStart) {
+      throw new BadRequestException({
+        statusCode: 400,
+        errorCode: 'INVALID_SCHEDULE_PERIOD',
+        message: 'تاريخ نهاية الجدول يجب أن يكون مساوياً أو بعد تاريخ البداية',
+      });
+    }
+
+    const timezone = this.config.get('restaurant.timezone', { infer: true });
+    const rules = this.getRules();
+    const [employees, availabilities, existingShifts, hourlyDemand] =
+      await Promise.all([
+        this.repo.listEmployees(),
+        this.repo.listAllAvailabilities
+          ? this.repo.listAllAvailabilities()
+          : Promise.resolve([]),
+        this.repo.listExistingShiftWindows
+          ? this.repo.listExistingShiftWindows(dto.periodStart, dto.periodEnd)
+          : Promise.resolve([]),
+        this.repo.listHistoricalHourlyDemand
+          ? this.repo.listHistoricalHourlyDemand(timezone)
+          : Promise.resolve([]),
+      ]);
+
+    const proposal = generateSmartScheduleProposal({
+      periodStart: dto.periodStart,
+      periodEnd: dto.periodEnd,
+      employees,
+      availabilities,
+      existingShifts,
+      hourlyDemand,
+      rules,
+      resolveWindow: ({ shiftDate, startTime, endTime, crossesMidnight }) => {
+        const w = this.resolveShiftWindow({
+          shiftDate,
+          startTime,
+          endTime,
+          crossesMidnight,
+        });
+        const durationHours = Number(
+          (
+            (Date.parse(w.endAtIso) - Date.parse(w.startAtIso)) /
+            3_600_000
+          ).toFixed(2),
+        );
+        return { ...w, durationHours };
+      },
+    });
+
+    const title =
+      dto.title?.trim() ||
+      `جدول ذكي مقترح (${dto.periodStart} → ${dto.periodEnd})`;
+
+    let savedSchedule: StaffScheduleDto | null = null;
+    let persistedShiftsCount = 0;
+
+    if (dto.saveAsDraft && this.repo.saveSmartScheduleDraftAtomic) {
+      const saved = await this.repo.saveSmartScheduleDraftAtomic({
+        actorId: actor.id,
+        title,
+        periodStart: dto.periodStart,
+        periodEnd: dto.periodEnd,
+        scheduleType: dto.scheduleType,
+        notes:
+          dto.notes?.trim() ||
+          `تم التوليد بالمحرك الذكي اعتماداً على تحليل الذروة (${proposal.peakForecastSummary.peakHours.join('، ')}).`,
+        peakForecastSummary: proposal.peakForecastSummary as unknown as Record<
+          string,
+          unknown
+        >,
+        shifts: proposal.proposedShifts.map((s) => ({
+          employeeId: s.employeeId,
+          shiftDate: s.shiftDate,
+          startAtIso: s.startAt,
+          endAtIso: s.endAt,
+          assignedRole: s.assignedRole,
+          station: s.station,
+          expectedWorkloadScore: s.expectedWorkloadScore,
+          notes: s.rationaleAr,
+        })),
+        rules,
+      });
+      savedSchedule = saved.schedule;
+      persistedShiftsCount = saved.persistedShiftsCount;
+    }
+
+    return {
+      title,
+      periodStart: dto.periodStart,
+      periodEnd: dto.periodEnd,
+      scheduleType: dto.scheduleType,
+      savedSchedule,
+      persistedShiftsCount,
+      peakForecastSummary: proposal.peakForecastSummary,
+      proposedShifts: proposal.proposedShifts,
+      conflicts: proposal.conflicts,
+      employeeSummaries: proposal.employeeSummaries,
+    };
+  }
+
+  async checkShiftConflicts(
+    dto: CheckShiftConflictDto,
+  ): Promise<ShiftConflictCheckResponseDto> {
+    this.assertEnabled();
+    const rules = this.getRules();
+    const window = this.resolveShiftWindow({
+      shiftDate: dto.shiftDate,
+      startTime: dto.startTime,
+      endTime: dto.endTime,
+      crossesMidnight: dto.crossesMidnight,
+    });
+    const startMs = Date.parse(window.startAtIso);
+    const endMs = Date.parse(window.endAtIso);
+    const durationHours = (endMs - startMs) / 3_600_000;
+
+    const [employees, allAvail, existingShifts] = await Promise.all([
+      this.repo.listEmployees(),
+      this.repo.listAllAvailabilities
+        ? this.repo.listAllAvailabilities()
+        : Promise.resolve([]),
+      this.repo.listExistingShiftWindows
+        ? this.repo.listExistingShiftWindows(dto.shiftDate, dto.shiftDate)
+        : Promise.resolve([]),
+    ]);
+
+    const target = employees.find((e) => e.employeeId === dto.employeeId);
+    const conflicts: { code: string; messageAr: string }[] = [];
+    if (!target) {
+      conflicts.push({
+        code: 'EMPLOYEE_NOT_FOUND',
+        messageAr: 'الموظف المحدد غير موجود',
+      });
+      return { hasConflicts: true, conflicts, alternatives: [] };
+    }
+    if (!target.isActive || target.accountStatus !== 'active') {
+      conflicts.push({
+        code: 'EMPLOYEE_INACTIVE',
+        messageAr: `الموظف ${target.fullName} غير نشط حالياً`,
+      });
+    }
+    if (durationHours > rules.maxDailyShiftHours) {
+      conflicts.push({
+        code: 'SHIFT_EXCEEDS_MAX_DAILY_HOURS',
+        messageAr: `مدة الوردية (${durationHours.toFixed(1)} س) تتجاوز الحد اليومي (${rules.maxDailyShiftHours} س)`,
+      });
+    }
+
+    const empWindows = existingShifts.filter(
+      (w) => w.employeeId === target.employeeId,
+    );
+    if (empWindows.some((w) => w.startAtMs < endMs && w.endAtMs > startMs)) {
+      conflicts.push({
+        code: 'SHIFT_OVERLAP_CONFLICT',
+        messageAr: `يوجد تداخل زمني مع وردية قائمة للموظف ${target.fullName}`,
+      });
+    }
+
+    const minRestMs = rules.minRestHoursBetweenShifts * 3_600_000;
+    if (
+      empWindows.some(
+        (w) =>
+          (startMs >= w.endAtMs && startMs - w.endAtMs < minRestMs) ||
+          (w.startAtMs >= endMs && w.startAtMs - endMs < minRestMs),
+      )
+    ) {
+      conflicts.push({
+        code: 'INSUFFICIENT_REST_BETWEEN_SHIFTS',
+        messageAr: `فترة الراحة أقل من الحد الأدنى (${rules.minRestHoursBetweenShifts} ساعات) للموظف ${target.fullName}`,
+      });
+    }
+
+    const dow = new Date(`${dto.shiftDate}T00:00:00Z`).getUTCDay();
+    const empAvail = allAvail.filter((a) => a.employeeId === target.employeeId);
+    const explicitBlocked = empAvail.some(
+      (a) =>
+        !a.isAvailable &&
+        (a.specificDate === dto.shiftDate ||
+          (a.specificDate === null && a.dayOfWeek === dow)) &&
+        a.startTime < dto.endTime &&
+        a.endTime > dto.startTime,
+    );
+    if (explicitBlocked) {
+      conflicts.push({
+        code: 'AVAILABILITY_MISMATCH',
+        messageAr: `الموظف ${target.fullName} سجّل عدم توفره في هذا الوقت`,
+      });
+    }
+
+    const alternatives: SmartScheduleAlternativeDto[] = [];
+    if (conflicts.length > 0) {
+      const targetDept = dto.department ?? target.department;
+      const altEmployees = employees
+        .filter((e) => {
+          if (
+            e.employeeId === target.employeeId ||
+            !e.isActive ||
+            e.accountStatus !== 'active'
+          ) {
+            return false;
+          }
+          const ws = existingShifts.filter(
+            (w) => w.employeeId === e.employeeId,
+          );
+          const overlaps = ws.some(
+            (w) => w.startAtMs < endMs && w.endAtMs > startMs,
+          );
+          const restBad = ws.some(
+            (w) =>
+              (startMs >= w.endAtMs && startMs - w.endAtMs < minRestMs) ||
+              (w.startAtMs >= endMs && w.startAtMs - endMs < minRestMs),
+          );
+          return !overlaps && !restBad;
+        })
+        .sort((a, b) => {
+          const aSame = a.department === targetDept ? 1 : 0;
+          const bSame = b.department === targetDept ? 1 : 0;
+          return bSame - aSame;
+        })
+        .slice(0, 3);
+
+      for (const alt of altEmployees) {
+        alternatives.push({
+          type: 'reassign_employee',
+          labelAr: `ترشيح البديل ${alt.fullName} (${alt.jobTitle}) — لا توجد تعارضات في هذه الفترة`,
+          candidateEmployeeId: alt.employeeId,
+          candidateEmployeeName: alt.fullName,
+        });
+      }
+
+      if (alternatives.length === 0) {
+        alternatives.push({
+          type: 'adjust_window',
+          labelAr:
+            'لا يوجد موظف بديل متاح بالكامل في نفس النافذة؛ يُقترح تقسيم الوردية أو إزاحتها إلى فترة غير متداخلة (مثلاً 18:00–22:00).',
+          suggestedStartTime: '18:00',
+          suggestedEndTime: '22:00',
+        });
+      }
+    }
+
+    return {
+      hasConflicts: conflicts.length > 0,
+      conflicts,
+      alternatives,
+    };
   }
 
   async publishSchedule(

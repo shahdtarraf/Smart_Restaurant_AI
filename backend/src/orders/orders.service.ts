@@ -118,6 +118,58 @@ export class OrdersService {
     return this.ordersRepo.validateCartPreview(dto, this.getTaxRatePct());
   }
 
+  private notifyOrderDrivenLowStock(
+    actor: AuthenticatedUser,
+    orderId: string,
+  ): void {
+    if (!this.ordersRepo.findLowStockIngredientsForOrder) return;
+    void this.ordersRepo
+      .findLowStockIngredientsForOrder(orderId)
+      .then((lowItems) => {
+        for (const item of lowItems) {
+          const isOut = item.stockStatus === 'out_of_stock';
+          const eventType = isOut
+            ? 'inventory.out_of_stock'
+            : 'inventory.low_stock';
+          if (this.notifications) {
+            const notifSvc = this.notifications;
+            void notifSvc.notifySafely(() =>
+              notifSvc.dispatchToRoles({
+                roles: ['inventory_officer', 'manager', 'owner'],
+                type: isOut ? 'stockout_alert' : 'low_stock_alert',
+                titleAr: isOut
+                  ? `نفاد مكون بسبب الطلبات: ${item.nameAr}`
+                  : `انخفاض مكون بسبب الطلبات: ${item.nameAr}`,
+                messageAr: `الكمية المتاحة من "${item.nameAr}" أصبحت (${item.availableQty} ${item.unit}) مقابل الحد الأدنى (${item.minThreshold} ${item.unit}).`,
+                priority: isOut ? 'urgent' : 'high',
+                actionUrl: `/inventory/stock/${item.ingredientId}`,
+                relatedEntityType: 'ingredient',
+                relatedEntityId: item.ingredientId,
+                domainEvent: eventType,
+                dedupKey: `low-stock:${item.ingredientId}:${item.stockStatus}`,
+                dedupWindowMinutes: 30,
+              }),
+            );
+          }
+          this.automation?.emitDomainEventSafely({
+            eventType,
+            entityType: 'ingredient',
+            entityId: item.ingredientId,
+            triggeredBy: actor.id,
+            payload: {
+              ingredientNameAr: item.nameAr,
+              availableQty: item.availableQty,
+              minThreshold: item.minThreshold,
+              unit: item.unit,
+              stockStatus: item.stockStatus,
+              orderId,
+            },
+          });
+        }
+      })
+      .catch(() => undefined);
+  }
+
   async createOrder(
     actor: AuthenticatedUser,
     dto: CreateOrderDto,
@@ -129,6 +181,7 @@ export class OrdersService {
       slaConfig: this.getSlaConfig(),
     });
     await this.emitRealtimeEvent('order_created', created);
+    this.notifyOrderDrivenLowStock(actor, created.id);
     if (this.notifications) {
       const notifSvc = this.notifications;
       void notifSvc.notifySafely(() =>
@@ -201,6 +254,24 @@ export class OrdersService {
       slaConfig: this.getSlaConfig(),
     });
     await this.emitRealtimeEvent('preparation_started', updated);
+    this.notifyOrderDrivenLowStock(actor, updated.id);
+    if (this.notifications && updated.customerId) {
+      const notifSvc = this.notifications;
+      void notifSvc.notifySafely(() =>
+        notifSvc.createNotification({
+          userId: updated.customerId!,
+          type: 'order_update',
+          titleAr: `بدأ تحضير طلبك: ${updated.orderNumber}`,
+          messageAr: `فريق المطبخ بدأ بتحضير طلبك ${updated.orderNumber} (الوقت التقديري ${updated.estimatedPrepMinutes} دقيقة).`,
+          priority: 'normal',
+          actionUrl: `/orders/${updated.id}`,
+          relatedEntityType: 'order',
+          relatedEntityId: updated.id,
+          domainEvent: 'order.preparing',
+          dedupKey: `order-preparing:${updated.id}`,
+        }),
+      );
+    }
     return this.redactDetailForActor(actor, updated);
   }
 
@@ -283,6 +354,23 @@ export class OrdersService {
       slaConfig: this.getSlaConfig(),
     });
     await this.emitRealtimeEvent('order_served', updated);
+    if (this.notifications && updated.customerId) {
+      const notifSvc = this.notifications;
+      void notifSvc.notifySafely(() =>
+        notifSvc.createNotification({
+          userId: updated.customerId!,
+          type: 'order_update',
+          titleAr: `تم تسليم طلبك ${updated.orderNumber}`,
+          messageAr: `نتمنى لك وجبة شهية! يمكنك الآن تقييم الأصناف والخدمة من صفحة الطلب.`,
+          priority: 'normal',
+          actionUrl: `/orders/${updated.id}`,
+          relatedEntityType: 'order',
+          relatedEntityId: updated.id,
+          domainEvent: 'order.served',
+          dedupKey: `order-served:${updated.id}`,
+        }),
+      );
+    }
     return this.redactDetailForActor(actor, updated);
   }
 
@@ -397,9 +485,66 @@ export class OrdersService {
   }
 
   async listKdsQueue(query: KdsQueueQueryDto): Promise<KdsQueueResponseDto> {
-    return this.ordersRepo.listKdsQueue({
+    const queue = await this.ordersRepo.listKdsQueue({
       query,
       slaConfig: this.getSlaConfig(),
     });
+
+    const delayedActiveIds = queue.orders
+      .filter(
+        (o) =>
+          o.slaStatus === 'delayed' &&
+          ['pending', 'confirmed', 'preparing'].includes(o.orderStatus),
+      )
+      .map((o) => o.id);
+
+    if (
+      delayedActiveIds.length > 0 &&
+      this.notifications &&
+      this.ordersRepo.findOrderCustomersByIds
+    ) {
+      const notifSvc = this.notifications;
+      void this.ordersRepo
+        .findOrderCustomersByIds(delayedActiveIds)
+        .then(async (delayedRows) => {
+          for (const d of delayedRows) {
+            if (d.customerId) {
+              await notifSvc.notifySafely(() =>
+                notifSvc.createNotification({
+                  userId: d.customerId!,
+                  type: 'order_delay_sla',
+                  titleAr: `اعتذار عن تأخر تحضير الطلب ${d.orderNumber}`,
+                  messageAr: `نعتذر عن التأخير الطفيف في تجهيز طلبك (${d.delayMinutes} دقيقة فوق الوقت المقدر بسبب ضغط المطبخ). فريق الخدمة يتابع طلبك أولاً بأول.`,
+                  priority: 'high',
+                  actionUrl: `/orders/${d.orderId}`,
+                  relatedEntityType: 'order',
+                  relatedEntityId: d.orderId,
+                  domainEvent: 'order.delayed',
+                  dedupKey: `order-delayed-customer:${d.orderId}`,
+                  dedupWindowMinutes: 60,
+                }),
+              );
+            }
+            await notifSvc.notifySafely(() =>
+              notifSvc.dispatchToRoles({
+                roles: ['receptionist', 'manager'],
+                type: 'order_delay_sla',
+                titleAr: `تنبيه تأخر طلب عن SLA: ${d.orderNumber}`,
+                messageAr: `تجاوز الطلب ${d.orderNumber} وقت التحضير المقدر بـ ${d.delayMinutes} دقيقة؛ يرجى المتابعة الفورية مع المطبخ والزبون.`,
+                priority: 'urgent',
+                actionUrl: `/orders/${d.orderId}`,
+                relatedEntityType: 'order',
+                relatedEntityId: d.orderId,
+                domainEvent: 'order.delayed',
+                dedupKey: `order-delayed-staff:${d.orderId}`,
+                dedupWindowMinutes: 30,
+              }),
+            );
+          }
+        })
+        .catch(() => undefined);
+    }
+
+    return queue;
   }
 }

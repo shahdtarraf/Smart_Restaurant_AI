@@ -53,6 +53,14 @@ export interface DayOfWeekTrafficDto {
   averageOrderValue: number;
 }
 
+export interface PeakHourTrafficDto {
+  hour: number;
+  hourLabelAr: string;
+  ordersCount: number;
+  grossSales: number;
+  averageOrderValue: number;
+}
+
 export interface SalesAnalyticsDto {
   period: AnalyticsPeriodDto;
   granularity: AnalyticsGranularity;
@@ -75,6 +83,7 @@ export interface SalesAnalyticsDto {
   salesByCategory: CategorySalesItemDto[];
   salesByMenuItem: MenuItemSalesStatDto[];
   busiestDaysOfWeek: DayOfWeekTrafficDto[];
+  peakHours?: PeakHourTrafficDto[];
   accountingNoteAr: string;
 }
 
@@ -219,6 +228,46 @@ export interface BillingAnalyticsDto {
   accountingNoteAr: string;
 }
 
+export interface CustomerSatisfactionSummaryDto {
+  totalReviews: number;
+  avgOverallRating: number;
+  avgServiceRating: number;
+  positiveCount: number;
+  neutralCount: number;
+  negativeCount: number;
+  satisfactionPct: number;
+  pendingFollowupsCount: number;
+}
+
+export interface KitchenWorkloadSummaryDto {
+  activeOrdersCount: number;
+  pendingCount: number;
+  confirmedCount: number;
+  preparingCount: number;
+  readyCount: number;
+  delayedCount: number;
+  avgActualPrepMinutes: number;
+  onTimeRatePct: number;
+  capacityLimit: number;
+  utilizationPct: number;
+}
+
+export interface WorkflowExecutionSummaryDto {
+  totalExecutions: number;
+  succeededCount: number;
+  failedCount: number;
+  successRatePct: number;
+  recentLogs: Array<{
+    id: string;
+    workflowName: string;
+    featureKey: string;
+    decisionSource: string;
+    succeeded: boolean;
+    latencyMs: number | null;
+    createdAt: string;
+  }>;
+}
+
 export interface AnalyticsOverviewDto {
   generatedAt: string;
   period: AnalyticsPeriodDto;
@@ -227,6 +276,9 @@ export interface AnalyticsOverviewDto {
   menuPerformance: MenuPerformanceAnalyticsDto;
   reservations: ReservationsAnalyticsDto;
   billing: BillingAnalyticsDto;
+  customerSatisfaction?: CustomerSatisfactionSummaryDto;
+  kitchenWorkload?: KitchenWorkloadSummaryDto;
+  workflowSummary?: WorkflowExecutionSummaryDto;
   accountingDisclaimerAr: string;
 }
 

@@ -96,6 +96,16 @@ export interface TableAvailabilityCandidate extends TableSummary {
   fitScore: number
 }
 
+export interface NearestAvailableSlot {
+  reservedFrom: string
+  reservedUntil: string
+  localDate: string
+  localStartTime: string
+  localEndTime: string
+  availableCount: number
+  recommendedTableId: string | null
+}
+
 export interface TableAvailabilityResponse {
   reservedFrom: string
   reservedUntil: string
@@ -110,6 +120,7 @@ export interface TableAvailabilityResponse {
   availableTables: TableAvailabilityCandidate[]
   unavailableTables: TableAvailabilityCandidate[]
   recommendedTableId: string | null
+  nearestAvailableSlots?: NearestAvailableSlot[]
 }
 
 // ============================================================================
@@ -351,6 +362,9 @@ export interface BillingSettings {
     code: PaymentMethod
     labelAr: string
   }>
+  gatewayStatus?: 'internal_pos_only' | 'external_configured'
+  externalGatewayConfigured?: boolean
+  externalGatewayNoteAr?: string
 }
 
 export interface InvoiceLineSnapshot {
@@ -450,6 +464,11 @@ export interface RecordPaymentResult {
   payment: PaymentRecord
   invoice: InvoiceDetail
   idempotentReplay: boolean
+  canRetry?: boolean
+  alternativeMethods?: Array<{
+    code: PaymentMethod
+    labelAr: string
+  }>
 }
 
 export interface EligibleOrderForInvoice {

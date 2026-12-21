@@ -214,6 +214,99 @@ export class NotificationsService {
   }
 
   /**
+   * يرسل تذكيراً تلقائياً للإشعارات غير المقروءة التي مضى عليها ساعة (وفق AD-6 ص 41 وUC-13 ص 32).
+   */
+  async processUnreadReminders(olderThanMinutes = 60): Promise<{
+    dueCount: number;
+    remindersCreated: number;
+  }> {
+    if (!this.repo.claimUnreadNotificationsForReminder) {
+      return { dueCount: 0, remindersCreated: 0 };
+    }
+    const due =
+      await this.repo.claimUnreadNotificationsForReminder(olderThanMinutes);
+    let remindersCreated = 0;
+
+    for (const orig of due) {
+      const res = await this.createNotification({
+        userId: orig.userId,
+        type: orig.type,
+        titleAr: `تذكير بإشعار غير مقروء: ${orig.titleAr}`,
+        messageAr: `لم تتم قراءة هذا الإشعار بعد مضي ${olderThanMinutes} دقيقة: ${orig.messageAr}`,
+        priority: 'high',
+        actionUrl: orig.actionUrl,
+        relatedEntityType: orig.relatedEntityType,
+        relatedEntityId: orig.relatedEntityId,
+        domainEvent: 'notification.unread_reminder',
+        dedupKey: `unread-reminder:${orig.id}`,
+        dedupWindowMinutes: 180,
+        metadata: {
+          isReminder: true,
+          originalNotificationId: orig.id,
+        },
+      });
+      if (res.created) {
+        remindersCreated += 1;
+      }
+    }
+
+    return {
+      dueCount: due.length,
+      remindersCreated,
+    };
+  }
+
+  /**
+   * يعيد محاولة تسليم الإشعارات الفاشلة ضمن الحد الأقصى للمحاولات (UC-13 ص 32).
+   */
+  async retryFailedNotifications(): Promise<{
+    attemptedCount: number;
+    recoveredCount: number;
+    stillFailedCount: number;
+  }> {
+    if (
+      !this.repo.listFailedRetryableNotifications ||
+      !this.repo.recordDeliveryRetryOutcome
+    ) {
+      return { attemptedCount: 0, recoveredCount: 0, stillFailedCount: 0 };
+    }
+
+    const failedRows = await this.repo.listFailedRetryableNotifications(50);
+    let recoveredCount = 0;
+    let stillFailedCount = 0;
+
+    for (const row of failedRows) {
+      try {
+        await this.realtime.publish({
+          domain: 'notifications',
+          eventType: 'notification_retry_delivered',
+          entityId: row.id,
+          status: 'sent',
+          customerId: row.userId,
+        });
+        await this.repo.recordDeliveryRetryOutcome({
+          notificationId: row.id,
+          succeeded: true,
+        });
+        recoveredCount += 1;
+      } catch (err) {
+        await this.repo.recordDeliveryRetryOutcome({
+          notificationId: row.id,
+          succeeded: false,
+          errorMessage: (err as Error).message,
+        });
+        stillFailedCount += 1;
+      }
+    }
+
+    return {
+      attemptedCount: failedRows.length,
+      recoveredCount,
+      stillFailedCount,
+    };
+  }
+
+  /**
    * تغليف آمن غير مُعطِّل: يضمن عدم تأثر أي عملية تشغيلية أساسية (طلب، حجز، دفع، مخزون)
    * عند فشل إنشاء إشعار جانبي.
    */

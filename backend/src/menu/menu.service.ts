@@ -322,13 +322,10 @@ export class MenuService {
     id: string,
     dto: ToggleItemAvailabilityDto,
   ): Promise<StaffMenuItemDto> {
-    const reason = dto.isAvailable
-      ? null
-      : normalizeOptionalString(dto.reason) ?? 'تم إيقاف الصنف إدارياً';
-
+    // الإيقاف اليدوي الإداري يبقي auto_disabled_reason = null حتى لا يعيد محرك المخزون تفعيله تلقائياً
     const updated = await this.menuRepository.updateMenuItem(id, {
       isAvailable: dto.isAvailable,
-      autoDisabledReason: reason,
+      autoDisabledReason: null,
     });
     if (!updated) {
       throw new NotFoundException({

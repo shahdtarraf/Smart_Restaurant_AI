@@ -119,6 +119,7 @@ export interface DueReservationReminderDto {
 export interface DelayedOrderAlertCandidateDto {
   orderId: string;
   orderNumber: string;
+  customerId?: string | null;
   orderType: string;
   orderStatus: string;
   tableNumber: number | null;
@@ -126,6 +127,26 @@ export interface DelayedOrderAlertCandidateDto {
   elapsedMinutes: number;
   delayMinutes: number;
   placedAt: string;
+}
+
+export interface AutoNoShowResultItemDto {
+  reservationId: string;
+  confirmationCode: string;
+  customerId: string;
+  partySize: number;
+  releasedTableId: string | null;
+  releasedTableLabel: string | null;
+  promotedWaitlistEntryId: string | null;
+  promotedCustomerId: string | null;
+}
+
+export interface AutoWaitlistExpiryResultItemDto {
+  expiredEntryId: string;
+  expiredCustomerId: string;
+  releasedTableId: string | null;
+  releasedTableLabel: string | null;
+  promotedWaitlistEntryId: string | null;
+  promotedCustomerId: string | null;
 }
 
 export interface DailyRestaurantSummaryDto {

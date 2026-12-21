@@ -121,6 +121,8 @@ export interface StaffScheduleDto {
   scheduleType: SchedulePeriodType;
   status: ScheduleLifecycleStatus;
   statusLabelAr: string;
+  generatedByAi?: boolean;
+  peakForecastSummary?: Record<string, unknown>;
   notes: string | null;
   shiftsCount: number;
   totalScheduledHours: number;
@@ -144,10 +146,108 @@ export interface ShiftDto {
   durationHours: number;
   assignedRole: UserRole;
   station: string | null;
+  expectedWorkloadScore?: number | null;
   status: ShiftLifecycleStatus;
   statusLabelAr: string;
   notes: string | null;
   createdAt: string;
+}
+
+export interface SmartSchedulePeakSummaryDto {
+  dataBasis: 'historical_orders' | 'baseline_defaults';
+  peakHours: number[];
+  peakDaysOfWeek: string[];
+  avgExpectedDailyOrders: number;
+  dailyForecasts: {
+    date: string;
+    dayNameAr: string;
+    expectedOrders: number;
+    isPeakDay: boolean;
+  }[];
+}
+
+export interface SmartScheduleProposalShiftDto {
+  employeeId: string;
+  employeeName: string;
+  employeeCode: string;
+  department: StaffDepartment;
+  assignedRole: UserRole;
+  station: string | null;
+  shiftDate: string;
+  startTime: string;
+  endTime: string;
+  startAt: string;
+  endAt: string;
+  durationHours: number;
+  expectedWorkloadScore: number;
+  slotLabelAr: string;
+  rationaleAr: string;
+}
+
+export interface SmartScheduleAlternativeDto {
+  type:
+    | 'reassign_employee'
+    | 'adjust_window'
+    | 'split_shift'
+    | 'overtime_review';
+  labelAr: string;
+  candidateEmployeeId?: string;
+  candidateEmployeeName?: string;
+  suggestedStartTime?: string;
+  suggestedEndTime?: string;
+}
+
+export interface SmartScheduleConflictDto {
+  conflictType:
+    | 'understaffed_peak'
+    | 'availability_mismatch'
+    | 'overlap_conflict'
+    | 'weekly_hours_limit'
+    | 'insufficient_rest'
+    | 'role_skill_gap';
+  severity: 'high' | 'medium';
+  shiftDate: string;
+  slotLabelAr: string;
+  department: StaffDepartment;
+  assignedRole: UserRole;
+  requiredHeadcount: number;
+  assignedHeadcount: number;
+  messageAr: string;
+  alternatives: SmartScheduleAlternativeDto[];
+}
+
+export interface SmartScheduleEmployeeSummaryDto {
+  employeeId: string;
+  employeeName: string;
+  department: StaffDepartment;
+  role: UserRole;
+  proposedShiftsCount: number;
+  proposedHours: number;
+  maxWeeklyHours: number;
+  utilizationPct: number;
+  avgWorkloadScore: number;
+}
+
+export interface SmartScheduleProposalResponseDto {
+  title: string;
+  periodStart: string;
+  periodEnd: string;
+  scheduleType: SchedulePeriodType;
+  savedSchedule: StaffScheduleDto | null;
+  persistedShiftsCount: number;
+  peakForecastSummary: SmartSchedulePeakSummaryDto;
+  proposedShifts: SmartScheduleProposalShiftDto[];
+  conflicts: SmartScheduleConflictDto[];
+  employeeSummaries: SmartScheduleEmployeeSummaryDto[];
+}
+
+export interface ShiftConflictCheckResponseDto {
+  hasConflicts: boolean;
+  conflicts: {
+    code: string;
+    messageAr: string;
+  }[];
+  alternatives: SmartScheduleAlternativeDto[];
 }
 
 export interface ShiftSwapRequestDto {

@@ -308,6 +308,24 @@ export class ReservationsService {
       customerId: updated.customerId,
       extraChannels: [TABLES_REALTIME_CHANNEL],
     });
+    if (this.notifications && updated.customerId && !updated.isGuestReservation) {
+      const notifSvc = this.notifications;
+      const targetUserId = updated.customerId;
+      void notifSvc.notifySafely(() =>
+        notifSvc.createNotification({
+          userId: targetUserId,
+          type: 'reservation_confirmation',
+          titleAr: `تأكيد الحجز ${updated.confirmationCode}`,
+          messageAr: `تم تأكيد حجزك بتاريخ ${updated.localDate} الساعة ${updated.localStartTime} لعدد ${updated.partySize} ضيوف${updated.tableLabel ? ` (طاولة ${updated.tableLabel})` : ''}.`,
+          priority: 'normal',
+          actionUrl: `/reservations/${updated.id}`,
+          relatedEntityType: 'reservation',
+          relatedEntityId: updated.id,
+          domainEvent: 'reservation.confirmed',
+          dedupKey: `resv-confirmed:${updated.id}`,
+        }),
+      );
+    }
     return updated;
   }
 

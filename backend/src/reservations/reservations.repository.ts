@@ -490,6 +490,29 @@ export class PgReservationsRepository implements ReservationsRepository {
       });
     }
 
+    // منع تخصيص طاولة محجوزة حالياً لضيف في قائمة الانتظار خلال نافذة فورية (ساعة قادمة)
+    const waitlistHoldRes = await client.query<{ id: string }>(
+      `
+        SELECT id
+        FROM public.waitlist_entries
+        WHERE assigned_table_id = $1
+          AND status = 'notified'
+          AND (expires_at IS NULL OR expires_at > clock_timestamp())
+          AND $2::timestamptz <= clock_timestamp() + interval '60 minutes'
+          AND $3::timestamptz >= clock_timestamp()
+        LIMIT 1
+      `,
+      [params.tableId, params.reservedFromIso, params.reservedUntilIso],
+    );
+
+    if (waitlistHoldRes.rows[0]) {
+      throw new ConflictException({
+        statusCode: 409,
+        errorCode: 'TABLE_HELD_BY_WAITLIST',
+        message: `الطاولة "${target.label}" مخصصة حالياً لضيف تم استدعاؤه من قائمة الانتظار`,
+      });
+    }
+
     return {
       id: target.id,
       tableNumber: Number(target.table_number),
@@ -528,6 +551,15 @@ export class PgReservationsRepository implements ReservationsRepository {
               AND r.status IN ('pending', 'confirmed', 'reminded', 'seated')
               AND tstzrange(r.reserved_from, r.reserved_until, '[)')
                   && tstzrange($2::timestamptz, $3::timestamptz, '[)')
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM public.waitlist_entries w
+            WHERE w.assigned_table_id = t.id
+              AND w.status = 'notified'
+              AND (w.expires_at IS NULL OR w.expires_at > clock_timestamp())
+              AND $2::timestamptz <= clock_timestamp() + interval '60 minutes'
+              AND $3::timestamptz >= clock_timestamp()
           )
         ORDER BY t.id ASC
         FOR UPDATE OF t

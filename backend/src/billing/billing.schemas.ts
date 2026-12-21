@@ -10,6 +10,12 @@ import {
   type PaymentTxStatus,
 } from './billing.types.js';
 
+export interface RequestBillDto {
+  orderId: string;
+  preferredPaymentMethod?: ConfigurablePaymentMethod;
+  notes?: string | null;
+}
+
 export interface CreateInvoiceDto {
   orderId: string;
   discountAmount?: number;
@@ -127,6 +133,14 @@ export const refundPaymentSchema = Joi.object<RefundPaymentDto>({
     'any.required': 'سبب الاسترجاع المالي مطلوب',
   }),
   idempotencyKey: idempotencyKeySchema.optional(),
+});
+
+export const requestBillSchema = Joi.object<RequestBillDto>({
+  orderId: Joi.string().uuid().required(),
+  preferredPaymentMethod: Joi.string()
+    .valid(...PAYMENT_METHODS)
+    .optional(),
+  notes: Joi.string().trim().max(300).allow(null, '').optional(),
 });
 
 export const listPaymentsQuerySchema = Joi.object<ListPaymentsQueryDto>({

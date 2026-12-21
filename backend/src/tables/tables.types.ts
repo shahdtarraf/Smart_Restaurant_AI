@@ -101,6 +101,16 @@ export interface TableAvailabilityCandidateDto extends TableSummaryDto {
   fitScore: number;
 }
 
+export interface NearestAvailableSlotDto {
+  reservedFrom: string;
+  reservedUntil: string;
+  localDate: string;
+  localStartTime: string;
+  localEndTime: string;
+  availableCount: number;
+  recommendedTableId: string | null;
+}
+
 export interface TableAvailabilityResponseDto {
   reservedFrom: string;
   reservedUntil: string;
@@ -115,4 +125,5 @@ export interface TableAvailabilityResponseDto {
   availableTables: TableAvailabilityCandidateDto[];
   unavailableTables: TableAvailabilityCandidateDto[];
   recommendedTableId: string | null;
+  nearestAvailableSlots?: NearestAvailableSlotDto[];
 }

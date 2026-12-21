@@ -143,6 +143,57 @@ export const createShiftTemplateSchema = Joi.object<CreateShiftTemplateDto>({
   station: Joi.string().trim().max(80).optional().allow(null, ''),
 });
 
+export interface GenerateSmartScheduleDto {
+  title?: string;
+  periodStart: string;
+  periodEnd: string;
+  scheduleType: SchedulePeriodType;
+  saveAsDraft?: boolean;
+  notes?: string | null;
+}
+
+export const generateSmartScheduleSchema =
+  Joi.object<GenerateSmartScheduleDto>({
+    title: Joi.string().trim().min(3).max(140).optional(),
+    periodStart: Joi.string()
+      .pattern(/^\d{4}-\d{2}-\d{2}$/)
+      .required(),
+    periodEnd: Joi.string()
+      .pattern(/^\d{4}-\d{2}-\d{2}$/)
+      .required(),
+    scheduleType: Joi.string()
+      .valid(...SCHEDULE_PERIOD_TYPES)
+      .default('weekly'),
+    saveAsDraft: Joi.boolean().default(false),
+    notes: Joi.string().trim().max(500).optional().allow(null, ''),
+  });
+
+export interface CheckShiftConflictDto {
+  employeeId: string;
+  shiftDate: string;
+  startTime: string;
+  endTime: string;
+  crossesMidnight?: boolean;
+  department?: StaffDepartment;
+}
+
+export const checkShiftConflictSchema = Joi.object<CheckShiftConflictDto>({
+  employeeId: Joi.string().uuid().required(),
+  shiftDate: Joi.string()
+    .pattern(/^\d{4}-\d{2}-\d{2}$/)
+    .required(),
+  startTime: Joi.string()
+    .pattern(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .required(),
+  endTime: Joi.string()
+    .pattern(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .required(),
+  crossesMidnight: Joi.boolean().default(false),
+  department: Joi.string()
+    .valid(...STAFF_DEPARTMENTS)
+    .optional(),
+});
+
 export interface CreateScheduleDto {
   title: string;
   periodStart: string;

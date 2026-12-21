@@ -8,15 +8,18 @@ import type {
   AnalyticsGranularity,
   AnalyticsPeriodDto,
   BillingAnalyticsDto,
+  CustomerSatisfactionSummaryDto,
   DemandForecastDto,
   IngredientDemandForecastDto,
   IngredientDemandRecommendationDto,
   InventoryAnalyticsDto,
+  KitchenWorkloadSummaryDto,
   MenuPerformanceAnalyticsDto,
   MenuPerformanceItemDto,
   PeriodComparisonMetricDto,
   ReservationsAnalyticsDto,
   SalesAnalyticsDto,
+  WorkflowExecutionSummaryDto,
 } from './analytics.types.js';
 import {
   ARABIC_DAY_NAMES,
@@ -77,6 +80,11 @@ export interface AnalyticsRepository {
     currencyCode: string;
     triggeredBy?: string | null;
   }): Promise<IngredientDemandForecastDto>;
+  getOperationalOverviewExtras?(range: ResolvedRange): Promise<{
+    customerSatisfaction: CustomerSatisfactionSummaryDto;
+    kitchenWorkload: KitchenWorkloadSummaryDto;
+    workflowSummary: WorkflowExecutionSummaryDto;
+  }>;
 }
 
 function round2(val: number): number {
@@ -135,6 +143,7 @@ export class PgAnalyticsRepository implements AnalyticsRepository {
       catRes,
       itemRes,
       dowRes,
+      peakHoursRes,
     ] = await Promise.all([
       this.database.query<{
         total_cnt: number;
@@ -293,6 +302,25 @@ export class PgAnalyticsRepository implements AnalyticsRepository {
         `,
         [range.startIso, range.endExclusiveIso, range.timeZone],
       ),
+      this.database.query<{
+        hr: number;
+        orders_cnt: number;
+        gross_sales: string | number;
+      }>(
+        `
+          SELECT
+            EXTRACT(HOUR FROM (o.placed_at AT TIME ZONE $3))::int AS hr,
+            COUNT(*)::int AS orders_cnt,
+            COALESCE(SUM(o.total_amount), 0)::numeric(14,2) AS gross_sales
+          FROM public.orders o
+          WHERE o.placed_at >= $1::timestamptz
+            AND o.placed_at < $2::timestamptz
+            AND o.order_status <> 'cancelled'
+          GROUP BY 1
+          ORDER BY hr ASC
+        `,
+        [range.startIso, range.endExclusiveIso, range.timeZone],
+      ),
     ]);
 
     const cur = curTotalsRes.rows[0];
@@ -377,6 +405,19 @@ export class PgAnalyticsRepository implements AnalyticsRepository {
         return {
           dayOfWeek: dow,
           dayLabelAr: ARABIC_DAY_NAMES[dow] ?? String(dow),
+          ordersCount: cnt,
+          grossSales: sales,
+          averageOrderValue: cnt > 0 ? round2(sales / cnt) : 0,
+        };
+      }),
+      peakHours: peakHoursRes.rows.map((r) => {
+        const hr = Number(r.hr);
+        const cnt = Number(r.orders_cnt);
+        const sales = round2(Number(r.gross_sales));
+        const padded = String(hr).padStart(2, '0');
+        return {
+          hour: hr,
+          hourLabelAr: `${padded}:00`,
           ordersCount: cnt,
           grossSales: sales,
           averageOrderValue: cnt > 0 ? round2(sales / cnt) : 0,
@@ -1501,5 +1542,186 @@ export class PgAnalyticsRepository implements AnalyticsRepository {
       .catch(() => undefined);
 
     return output;
+  }
+
+  async getOperationalOverviewExtras(range: ResolvedRange): Promise<{
+    customerSatisfaction: CustomerSatisfactionSummaryDto;
+    kitchenWorkload: KitchenWorkloadSummaryDto;
+    workflowSummary: WorkflowExecutionSummaryDto;
+  }> {
+    const [combinedRes, wfLogsRes] = await Promise.all([
+      this.database.query<{
+        total_reviews: string;
+        avg_overall: string | null;
+        avg_service: string | null;
+        positive_cnt: string;
+        neutral_cnt: string;
+        negative_cnt: string;
+        pending_followups: string;
+        pending_cnt: string;
+        confirmed_cnt: string;
+        preparing_cnt: string;
+        ready_cnt: string;
+        delayed_cnt: string;
+        avg_actual_prep: string | null;
+        measured_cnt: string;
+        on_time_cnt: string;
+        total_exec: string;
+        succeeded_cnt: string;
+        failed_cnt: string;
+      }>(
+        `
+          WITH rev AS (
+            SELECT
+              COUNT(*)::text AS total_reviews,
+              ROUND(AVG(overall_rating)::numeric, 2)::text AS avg_overall,
+              ROUND(AVG(service_rating)::numeric, 2)::text AS avg_service,
+              COUNT(*) FILTER (WHERE sentiment_label = 'positive')::text AS positive_cnt,
+              COUNT(*) FILTER (WHERE sentiment_label = 'neutral')::text AS neutral_cnt,
+              COUNT(*) FILTER (WHERE sentiment_label = 'negative')::text AS negative_cnt,
+              COUNT(*) FILTER (WHERE requires_manager_followup = true AND followed_up_at IS NULL)::text AS pending_followups
+            FROM public.order_reviews
+            WHERE created_at >= $1::timestamptz
+              AND created_at < $2::timestamptz
+          ),
+          kds AS (
+            SELECT
+              COUNT(*) FILTER (WHERE order_status = 'pending')::text AS pending_cnt,
+              COUNT(*) FILTER (WHERE order_status = 'confirmed')::text AS confirmed_cnt,
+              COUNT(*) FILTER (WHERE order_status = 'preparing')::text AS preparing_cnt,
+              COUNT(*) FILTER (WHERE order_status = 'ready')::text AS ready_cnt,
+              COUNT(*) FILTER (
+                WHERE order_status IN ('pending', 'confirmed', 'preparing')
+                  AND (
+                    sla_breached_at IS NOT NULL
+                    OR EXTRACT(EPOCH FROM (clock_timestamp() - COALESCE(prep_started_at, placed_at))) / 60.0 > estimated_prep_minutes + 5
+                  )
+              )::text AS delayed_cnt
+            FROM public.orders
+            WHERE order_status IN ('pending', 'confirmed', 'preparing', 'ready')
+          ),
+          sla AS (
+            SELECT
+              ROUND(AVG(actual_prep_minutes)::numeric, 1)::text AS avg_actual_prep,
+              COUNT(*) FILTER (WHERE actual_prep_minutes IS NOT NULL)::text AS measured_cnt,
+              COUNT(*) FILTER (
+                WHERE actual_prep_minutes IS NOT NULL
+                  AND actual_prep_minutes <= estimated_prep_minutes
+              )::text AS on_time_cnt
+            FROM public.orders
+            WHERE placed_at >= $1::timestamptz
+              AND placed_at < $2::timestamptz
+              AND order_status <> 'cancelled'
+          ),
+          wf AS (
+            SELECT
+              COUNT(*)::text AS total_exec,
+              COUNT(*) FILTER (WHERE succeeded = true)::text AS succeeded_cnt,
+              COUNT(*) FILTER (WHERE succeeded = false)::text AS failed_cnt
+            FROM public.ai_workflow_logs
+            WHERE created_at >= $1::timestamptz
+              AND created_at < $2::timestamptz
+          )
+          SELECT rev.*, kds.*, sla.*, wf.*
+          FROM rev, kds, sla, wf
+        `,
+        [range.startIso, range.endExclusiveIso],
+      ),
+      this.database.query<{
+        id: string;
+        workflow_name: string;
+        feature_key: string;
+        decision_source: string;
+        succeeded: boolean;
+        latency_ms: number | null;
+        created_at: Date | string;
+      }>(
+        `
+          SELECT
+            id,
+            workflow_name,
+            feature_key,
+            decision_source::text AS decision_source,
+            succeeded,
+            latency_ms,
+            created_at
+          FROM public.ai_workflow_logs
+          ORDER BY created_at DESC
+          LIMIT 10
+        `,
+      ),
+    ]);
+
+    const c = combinedRes.rows[0];
+    const totalReviews = Number(c?.total_reviews ?? 0);
+    const positiveCount = Number(c?.positive_cnt ?? 0);
+
+    const pendingCount = Number(c?.pending_cnt ?? 0);
+    const confirmedCount = Number(c?.confirmed_cnt ?? 0);
+    const preparingCount = Number(c?.preparing_cnt ?? 0);
+    const readyCount = Number(c?.ready_cnt ?? 0);
+    const activeOrdersCount = pendingCount + confirmedCount + preparingCount;
+    const capacityLimit = 12;
+
+    const measuredCnt = Number(c?.measured_cnt ?? 0);
+    const onTimeCnt = Number(c?.on_time_cnt ?? 0);
+
+    const totalExecutions = Number(c?.total_exec ?? 0);
+    const succeededCount = Number(c?.succeeded_cnt ?? 0);
+    const failedCount = Number(c?.failed_cnt ?? 0);
+
+    return {
+      customerSatisfaction: {
+        totalReviews,
+        avgOverallRating: round2(Number(c?.avg_overall ?? 0)),
+        avgServiceRating: round2(Number(c?.avg_service ?? 0)),
+        positiveCount,
+        neutralCount: Number(c?.neutral_cnt ?? 0),
+        negativeCount: Number(c?.negative_cnt ?? 0),
+        satisfactionPct:
+          totalReviews > 0 ? round2((positiveCount / totalReviews) * 100) : 0,
+        pendingFollowupsCount: Number(c?.pending_followups ?? 0),
+      },
+      kitchenWorkload: {
+        activeOrdersCount,
+        pendingCount,
+        confirmedCount,
+        preparingCount,
+        readyCount,
+        delayedCount: Number(c?.delayed_cnt ?? 0),
+        avgActualPrepMinutes: round2(Number(c?.avg_actual_prep ?? 0)),
+        onTimeRatePct:
+          measuredCnt > 0 ? round2((onTimeCnt / measuredCnt) * 100) : 100,
+        capacityLimit,
+        utilizationPct: Math.min(
+          100,
+          round2((activeOrdersCount / capacityLimit) * 100),
+        ),
+      },
+      workflowSummary: {
+        totalExecutions,
+        succeededCount,
+        failedCount,
+        successRatePct:
+          totalExecutions > 0
+            ? round2((succeededCount / totalExecutions) * 100)
+            : 100,
+        recentLogs: wfLogsRes.rows.map((l) => ({
+          id: l.id,
+          workflowName: l.workflow_name,
+          featureKey: l.feature_key,
+          decisionSource: l.decision_source,
+          succeeded: Boolean(l.succeeded),
+          latencyMs:
+            l.latency_ms !== null && l.latency_ms !== undefined
+              ? Number(l.latency_ms)
+              : null,
+          createdAt:
+            l.created_at instanceof Date
+              ? l.created_at.toISOString()
+              : new Date(l.created_at).toISOString(),
+        })),
+      },
+    };
   }
 }

@@ -118,6 +118,9 @@ export interface BillingSettingsDto {
     code: ConfigurablePaymentMethod;
     labelAr: string;
   }>;
+  gatewayStatus?: 'internal_pos_only' | 'external_configured';
+  externalGatewayConfigured?: boolean;
+  externalGatewayNoteAr?: string;
 }
 
 export interface InvoiceLineSnapshotDto {
@@ -246,6 +249,19 @@ export interface RecordPaymentResultDto {
   payment: PaymentRecordDto;
   invoice: InvoiceDetailDto;
   idempotentReplay: boolean;
+  canRetry?: boolean;
+  alternativeMethods?: Array<{
+    code: ConfigurablePaymentMethod;
+    labelAr: string;
+  }>;
+}
+
+export interface RequestBillResultDto {
+  status: 'invoice_ready' | 'bill_requested';
+  orderId: string;
+  orderNumber: string;
+  invoice: InvoiceDetailDto | null;
+  messageAr: string;
 }
 
 export interface EligibleOrderForInvoiceDto {

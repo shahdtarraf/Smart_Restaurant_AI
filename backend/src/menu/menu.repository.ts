@@ -781,6 +781,13 @@ export class PgMenuRepository implements MenuRepository {
       averageRating: Number(row.average_rating ?? 0),
       ratingsCount: Number(row.ratings_count ?? 0),
       allergens,
+      ingredients: recipeRows.map((r) => ({
+        id: r.ingredientId,
+        nameAr: r.ingredientNameAr,
+        nameEn: r.ingredientNameEn,
+        isOptional: r.isOptional,
+        allergenInfo: r.allergenInfo,
+      })),
     };
   }
 

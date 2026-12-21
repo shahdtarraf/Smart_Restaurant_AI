@@ -1,4 +1,6 @@
 import {
+  ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -23,6 +25,7 @@ import type {
   ListPaymentsQueryDto,
   RecordPaymentDto,
   RefundPaymentDto,
+  RequestBillDto,
   VoidInvoiceDto,
 } from './billing.schemas.js';
 import {
@@ -37,6 +40,7 @@ import {
   type PaginatedResult,
   type PaymentRecordDto,
   type RecordPaymentResultDto,
+  type RequestBillResultDto,
 } from './billing.types.js';
 import { InvoicePdfGenerator } from './invoice-pdf.generator.js';
 
@@ -106,6 +110,125 @@ export class BillingService {
         code,
         labelAr: PAYMENT_METHOD_LABELS_AR[code],
       })),
+      gatewayStatus: 'internal_pos_only',
+      externalGatewayConfigured: false,
+      externalGatewayNoteAr:
+        'المدفوعات النقدية والبطاقة والإلكترونية تُسجّل داخلياً عبر نقطة البيع (POS)؛ لا توجد بوابة دفع إلكتروني خارجية مهيأة حالياً.',
+    };
+  }
+
+  async requestBill(
+    actor: AuthenticatedUser,
+    dto: RequestBillDto,
+  ): Promise<RequestBillResultDto> {
+    const policy = this.getPolicyConfig();
+    if (!this.billingRepo.findOrderForBillRequest) {
+      throw new NotFoundException({
+        statusCode: 404,
+        errorCode: 'ORDER_NOT_FOUND',
+        message: 'الطلب المطلوب غير موجود',
+      });
+    }
+
+    const order = await this.billingRepo.findOrderForBillRequest(dto.orderId);
+    if (!order) {
+      throw new NotFoundException({
+        statusCode: 404,
+        errorCode: 'ORDER_NOT_FOUND',
+        message: 'الطلب المطلوب غير موجود',
+      });
+    }
+    if (actor.role === 'customer' && order.customerId !== actor.id) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        errorCode: 'BILLING_ACCESS_DENIED',
+        message: 'لا يمكنك طلب الحساب لطلب لا يعود لحسابك',
+      });
+    }
+    if (order.orderStatus === 'cancelled') {
+      throw new ConflictException({
+        statusCode: 409,
+        errorCode: 'ORDER_CANCELLED',
+        message: 'لا يمكن طلب الحساب لطلب ملغى',
+      });
+    }
+
+    const existing = await this.billingRepo.getInvoiceByOrderId({
+      actor,
+      orderId: dto.orderId,
+      policy,
+    });
+
+    if (existing) {
+      return {
+        status: 'invoice_ready',
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        invoice: existing,
+        messageAr: `الفاتورة الإلكترونية (${existing.invoiceNumber}) جاهزة للعرض والتحميل.`,
+      };
+    }
+
+    const preferredLabel = dto.preferredPaymentMethod
+      ? PAYMENT_METHOD_LABELS_AR[dto.preferredPaymentMethod]
+      : 'غير محدد';
+
+    // إذا كان الطلب جاهزاً أو مُسلّماً أو مكتملاً، نُصدر الفاتورة الإلكترونية تلقائياً للزبون
+    if (['ready', 'served', 'completed'].includes(order.orderStatus)) {
+      const created = await this.createInvoice(actor, {
+        orderId: dto.orderId,
+        notes: dto.notes ?? `طلب حساب من الزبون (وسيلة الدفع المفضلة: ${preferredLabel})`,
+        idempotencyKey: `request-bill:${dto.orderId}`,
+      });
+      if (this.notifications) {
+        const notifSvc = this.notifications;
+        void notifSvc.notifySafely(() =>
+          notifSvc.dispatchToRoles({
+            roles: ['receptionist', 'manager'],
+            type: 'payment_receipt',
+            titleAr: `طلب حساب للطلب ${order.orderNumber}`,
+            messageAr: `طلب الزبون الحساب للطلب ${order.orderNumber}${order.tableLabel ? ` (${order.tableLabel})` : ''} وأُصدرت الفاتورة ${created.invoiceNumber} (أسلوب الدفع المفضل: ${preferredLabel}).`,
+            priority: 'high',
+            actionUrl: `/billing/${created.id}`,
+            relatedEntityType: 'invoice',
+            relatedEntityId: created.id,
+            dedupKey: `bill-req:${order.id}`,
+          }),
+        );
+      }
+      return {
+        status: 'invoice_ready',
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        invoice: created,
+        messageAr: `تم إصدار الفاتورة الإلكترونية (${created.invoiceNumber}) وإشعار موظف الاستقبال لإتمام الدفع.`,
+      };
+    }
+
+    if (this.notifications) {
+      const notifSvc = this.notifications;
+      void notifSvc.notifySafely(() =>
+        notifSvc.dispatchToRoles({
+          roles: ['receptionist', 'manager'],
+          type: 'order_update',
+          titleAr: `طلب حساب مبكر للطلب ${order.orderNumber}`,
+          messageAr: `طلب الزبون تجهيز الحساب للطلب ${order.orderNumber}${order.tableLabel ? ` (${order.tableLabel})` : ''} (أسلوب الدفع المفضل: ${preferredLabel}).`,
+          priority: 'high',
+          actionUrl: `/orders/${order.id}`,
+          relatedEntityType: 'order',
+          relatedEntityId: order.id,
+          dedupKey: `bill-req-early:${order.id}`,
+        }),
+      );
+    }
+
+    return {
+      status: 'bill_requested',
+      orderId: order.id,
+      orderNumber: order.orderNumber,
+      invoice: null,
+      messageAr:
+        'تم إرسال طلب الحساب إلى موظف الاستقبال، وستظهر الفاتورة الإلكترونية فور جاهزية الطلب.',
     };
   }
 
@@ -269,54 +392,98 @@ export class BillingService {
       policy,
     });
 
+    const isFailed = result.payment.status === 'failed';
+    const alternativeMethods = isFailed
+      ? policy.enabledPaymentMethods
+          .filter((code) => code !== dto.paymentMethod)
+          .map((code) => ({
+            code,
+            labelAr: PAYMENT_METHOD_LABELS_AR[code],
+          }))
+      : undefined;
+
     if (!result.idempotentReplay) {
-      const isPaid = result.invoice.paymentStatus === 'paid';
-      await this.realtime.publish({
-        domain: 'billing',
-        eventType: isPaid ? 'invoice_paid' : 'payment_recorded',
-        entityId: result.invoice.id,
-        referenceCode: result.invoice.invoiceNumber,
-        status: result.invoice.paymentStatus,
-        customerId: result.invoice.customerId,
-      });
-      if (this.notifications) {
-        const notifSvc = this.notifications;
-        void notifSvc.notifySafely(async () => {
-          if (result.invoice.customerId) {
-            await notifSvc.createNotification({
-              userId: result.invoice.customerId,
-              type: 'payment_receipt',
-              titleAr: isPaid
-                ? `تم سداد الفاتورة ${result.invoice.invoiceNumber} بالكامل`
-                : `تم تسجيل دفعة على الفاتورة ${result.invoice.invoiceNumber}`,
-              messageAr: `تم قيد دفعة بمبلغ ${result.payment.amount} ${result.invoice.currencyCode}. المتبقي: ${result.invoice.remainingBalance} ${result.invoice.currencyCode}.`,
-              priority: 'normal',
-              actionUrl: `/billing/${result.invoice.id}`,
-              relatedEntityType: 'invoice',
-              relatedEntityId: result.invoice.id,
-              domainEvent: isPaid ? 'invoice.paid' : 'payment.recorded',
-              dedupKey: `pay:${result.payment.id}`,
-            });
-          }
+      if (isFailed) {
+        await this.realtime.publish({
+          domain: 'billing',
+          eventType: 'payment_failed',
+          entityId: result.invoice.id,
+          referenceCode: result.invoice.invoiceNumber,
+          status: result.invoice.paymentStatus,
+          customerId: result.invoice.customerId,
+        });
+        if (this.notifications) {
+          const notifSvc = this.notifications;
+          void notifSvc.notifySafely(async () => {
+            if (result.invoice.customerId) {
+              await notifSvc.createNotification({
+                userId: result.invoice.customerId,
+                type: 'payment_receipt',
+                titleAr: `تعذر إتمام عملية الدفع للفاتورة ${result.invoice.invoiceNumber}`,
+                messageAr: `لم تكتمل محاولة الدفع (${PAYMENT_METHOD_LABELS_AR[dto.paymentMethod]}): ${result.payment.failureReason ?? 'خطأ من وسيلة الدفع'}. يمكنك إعادة المحاولة أو اختيار أسلوب دفع بديل.`,
+                priority: 'high',
+                actionUrl: `/billing/${result.invoice.id}`,
+                relatedEntityType: 'invoice',
+                relatedEntityId: result.invoice.id,
+                domainEvent: 'payment.failed',
+                dedupKey: `pay-failed:${result.payment.id}`,
+              });
+            }
+          });
+        }
+      } else {
+        const isPaid = result.invoice.paymentStatus === 'paid';
+        await this.realtime.publish({
+          domain: 'billing',
+          eventType: isPaid ? 'invoice_paid' : 'payment_recorded',
+          entityId: result.invoice.id,
+          referenceCode: result.invoice.invoiceNumber,
+          status: result.invoice.paymentStatus,
+          customerId: result.invoice.customerId,
+        });
+        if (this.notifications) {
+          const notifSvc = this.notifications;
+          void notifSvc.notifySafely(async () => {
+            if (result.invoice.customerId) {
+              await notifSvc.createNotification({
+                userId: result.invoice.customerId,
+                type: 'payment_receipt',
+                titleAr: isPaid
+                  ? `تم سداد الفاتورة ${result.invoice.invoiceNumber} بالكامل`
+                  : `تم تسجيل دفعة على الفاتورة ${result.invoice.invoiceNumber}`,
+                messageAr: `تم قيد دفعة بمبلغ ${result.payment.amount} ${result.invoice.currencyCode}. المتبقي: ${result.invoice.remainingBalance} ${result.invoice.currencyCode}.`,
+                priority: 'normal',
+                actionUrl: `/billing/${result.invoice.id}`,
+                relatedEntityType: 'invoice',
+                relatedEntityId: result.invoice.id,
+                domainEvent: isPaid ? 'invoice.paid' : 'payment.recorded',
+                dedupKey: `pay:${result.payment.id}`,
+              });
+            }
+          });
+        }
+        this.automation?.emitDomainEventSafely({
+          eventType: isPaid ? 'invoice.paid' : 'payment.recorded',
+          entityType: 'payment',
+          entityId: result.payment.id,
+          idempotencyKey: `payment:${result.payment.id}`,
+          triggeredBy: actor.id,
+          payload: {
+            invoiceId: result.invoice.id,
+            invoiceNumber: result.invoice.invoiceNumber,
+            amount: result.payment.amount,
+            currencyCode: result.invoice.currencyCode,
+            remainingBalance: result.invoice.remainingBalance,
+          },
         });
       }
-      this.automation?.emitDomainEventSafely({
-        eventType: isPaid ? 'invoice.paid' : 'payment.recorded',
-        entityType: 'payment',
-        entityId: result.payment.id,
-        idempotencyKey: `payment:${result.payment.id}`,
-        triggeredBy: actor.id,
-        payload: {
-          invoiceId: result.invoice.id,
-          invoiceNumber: result.invoice.invoiceNumber,
-          amount: result.payment.amount,
-          currencyCode: result.invoice.currencyCode,
-          remainingBalance: result.invoice.remainingBalance,
-        },
-      });
     }
 
-    return result;
+    return {
+      ...result,
+      canRetry: isFailed,
+      alternativeMethods,
+    };
   }
 
   async refundPayment(

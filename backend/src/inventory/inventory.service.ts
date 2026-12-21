@@ -280,7 +280,13 @@ export class InventoryService {
     ingredientId: string,
     dto: UpdateThresholdsDto,
   ): Promise<InventoryStockItemDto> {
-    return this.inventoryRepo.updateThresholds(actor.id, ingredientId, dto);
+    const updated = await this.inventoryRepo.updateThresholds(
+      actor.id,
+      ingredientId,
+      dto,
+    );
+    this.notifyAndEmitIfLowStock(actor, updated);
+    return updated;
   }
 
   async listMovements(
@@ -320,11 +326,53 @@ export class InventoryService {
     actor: AuthenticatedUser,
     dto: KitchenShortageReportDto,
   ): Promise<InventoryAlertHistoryItemDto> {
-    return this.inventoryRepo.createKitchenShortageReport(
+    const report = await this.inventoryRepo.createKitchenShortageReport(
       actor.id,
       actor.fullName,
       dto,
     );
+
+    const isOut = dto.urgency === 'out_of_stock';
+    if (this.notifications) {
+      const notifSvc = this.notifications;
+      void notifSvc.notifySafely(() =>
+        notifSvc.dispatchToRoles({
+          roles: ['inventory_officer', 'manager', 'owner'],
+          type: isOut ? 'stockout_alert' : 'low_stock_alert',
+          titleAr: report.titleAr,
+          messageAr: report.messageAr,
+          priority: isOut ? 'urgent' : 'high',
+          actionUrl: '/inventory/alerts',
+          relatedEntityType: 'ingredient',
+          relatedEntityId: dto.ingredientId,
+          domainEvent: isOut
+            ? 'inventory.out_of_stock'
+            : 'inventory.low_stock',
+          dedupKey: `kitchen-shortage:${dto.ingredientId}:${dto.urgency ?? 'low_stock'}`,
+          dedupWindowMinutes: 10,
+          metadata: {
+            source: 'kitchen_shortage_report',
+            disabledMenuItems: report.disabledMenuItems ?? [],
+          },
+        }),
+      );
+    }
+
+    this.automation?.emitDomainEventSafely({
+      eventType: isOut ? 'inventory.out_of_stock' : 'inventory.low_stock',
+      entityType: 'ingredient',
+      entityId: dto.ingredientId,
+      triggeredBy: actor.id,
+      payload: {
+        source: 'kitchen_shortage_report',
+        ingredientNameAr: report.ingredientNameAr,
+        urgency: dto.urgency ?? 'low_stock',
+        station: dto.station ?? null,
+        disabledMenuItemsCount: report.disabledMenuItems?.length ?? 0,
+      },
+    });
+
+    return report;
   }
 
   async listSuppliers(): Promise<SupplierSummaryDto[]> {

@@ -17,6 +17,8 @@ import { JoiValidationPipe } from '../common/joi-validation.pipe.js';
 import {
   type CancelShiftDto,
   cancelShiftSchema,
+  type CheckShiftConflictDto,
+  checkShiftConflictSchema,
   type CreateEmployeeProfileDto,
   createEmployeeProfileSchema,
   type CreateScheduleDto,
@@ -27,6 +29,8 @@ import {
   createShiftTemplateSchema,
   type CreateSwapRequestDto,
   createSwapRequestSchema,
+  type GenerateSmartScheduleDto,
+  generateSmartScheduleSchema,
   type ListSchedulesQueryDto,
   listSchedulesQuerySchema,
   type ListShiftsQueryDto,
@@ -146,6 +150,27 @@ export class StaffController {
     @Body(new JoiValidationPipe(createScheduleSchema)) body: CreateScheduleDto,
   ) {
     return this.staffService.createSchedule(actor, body);
+  }
+
+  @Post('schedules/generate-proposal')
+  @Roles('manager', 'owner')
+  @HttpCode(HttpStatus.OK)
+  generateSmartScheduleProposal(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body(new JoiValidationPipe(generateSmartScheduleSchema))
+    body: GenerateSmartScheduleDto,
+  ) {
+    return this.staffService.generateSmartScheduleProposal(actor, body);
+  }
+
+  @Post('shifts/check-conflicts')
+  @Roles('manager', 'owner')
+  @HttpCode(HttpStatus.OK)
+  checkShiftConflicts(
+    @Body(new JoiValidationPipe(checkShiftConflictSchema))
+    body: CheckShiftConflictDto,
+  ) {
+    return this.staffService.checkShiftConflicts(body);
   }
 
   @Post('schedules/:scheduleId/publish')

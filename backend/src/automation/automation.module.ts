@@ -9,6 +9,7 @@ import {
 } from './automation.repository.js';
 import { AutomationService } from './automation.service.js';
 import { N8nWebhookGuard } from './n8n-webhook.guard.js';
+import { OperationalSchedulerService } from './operational-scheduler.service.js';
 
 @Global()
 @Module({
@@ -21,6 +22,7 @@ import { N8nWebhookGuard } from './n8n-webhook.guard.js';
     },
     N8nWebhookGuard,
     AutomationService,
+    OperationalSchedulerService,
   ],
   exports: [AutomationService, AUTOMATION_REPOSITORY],
 })
