@@ -187,16 +187,25 @@ export class DatabaseService implements OnApplicationShutdown {
       throw new Error('Database pool is not configured');
     }
     const client = await this.pool.connect();
+    let clientError: Error | null = null;
+    const onClientError = (err: Error) => {
+      clientError = err;
+      this.logger.warn(`Active transaction PG client error: ${err.message}`);
+    };
+    client.on('error', onClientError);
     try {
       await client.query('BEGIN');
       const result = await fn(client);
       await client.query('COMMIT');
       return result;
     } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
+      if (!clientError) {
+        await client.query('ROLLBACK').catch(() => undefined);
+      }
       throw error;
     } finally {
-      client.release();
+      client.off('error', onClientError);
+      client.release(clientError ?? undefined);
     }
   }
 
@@ -244,8 +253,9 @@ export class DatabaseService implements OnApplicationShutdown {
           ssl,
           max: 10,
           connectionTimeoutMillis: 10000,
-          idleTimeoutMillis: 30000,
+          idleTimeoutMillis: 20000,
           keepAlive: true,
+          keepAliveInitialDelayMillis: 10000,
         });
 
         if (isTransactionPooler) {
@@ -274,10 +284,16 @@ export class DatabaseService implements OnApplicationShutdown {
           }) as pg.Pool['connect'];
         }
 
-        // يمنع انهيار العملية عند انقطاع اتصال خامل
+        // يمنع انهيار العملية عند انقطاع اتصال خامل أو نشط (مثل ECONNRESET من Supavisor)
+        const poolLogger = new Logger('PgPool');
         pool.on('error', (err) =>
-          new Logger('PgPool').error(`Idle client error: ${err.message}`),
+          poolLogger.warn(`Idle client error: ${err.message}`),
         );
+        pool.on('connect', (client) => {
+          client.on('error', (err) =>
+            poolLogger.warn(`PG client socket error: ${err.message}`),
+          );
+        });
         return pool;
       },
     },
