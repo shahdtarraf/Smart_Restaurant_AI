@@ -8,6 +8,7 @@ import {
   ROLE_LABELS_AR,
   type UserRole,
 } from '../types/auth'
+import { formatDateTime } from '../utils/format'
 
 interface ProtectedRouteProps {
   allowedRoles?: UserRole[]
@@ -44,9 +45,7 @@ export default function ProtectedRoute({
   if (blockedNotice || (user && user.accountStatus !== 'active')) {
     const status = blockedNotice?.accountStatus ?? user?.accountStatus ?? 'locked'
     const lockedUntil = blockedNotice?.lockedUntil ?? user?.lockedUntil ?? null
-    const formattedLockTime = lockedUntil
-      ? new Date(lockedUntil).toLocaleString('ar-SA')
-      : null
+    const formattedLockTime = lockedUntil ? formatDateTime(lockedUntil) : null
 
     return (
       <section className="auth-shell">

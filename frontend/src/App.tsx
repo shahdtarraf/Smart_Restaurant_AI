@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import AppShell from './components/AppShell'
+import { ToastProvider } from './components/ui/Toast'
 import ProtectedRoute from './components/ProtectedRoute'
 import AuthProvider from './context/AuthProvider'
 import { useAuth } from './context/useAuth'
@@ -621,19 +622,21 @@ function AppRoutes() {
 export default function App() {
   return (
     <AuthProvider>
-      <AppShell>
-        <Suspense
-          fallback={
-            <div className="surface-card">
-              <p className="muted-text" style={{ margin: 0 }}>
-                جارٍ تحميل الواجهة…
-              </p>
-            </div>
-          }
-        >
-          <AppRoutes />
-        </Suspense>
-      </AppShell>
+      <ToastProvider>
+        <AppShell>
+          <Suspense
+            fallback={
+              <div className="surface-card">
+                <p className="muted-text" style={{ margin: 0 }}>
+                  جارٍ تحميل الواجهة…
+                </p>
+              </div>
+            }
+          >
+            <AppRoutes />
+          </Suspense>
+        </AppShell>
+      </ToastProvider>
     </AuthProvider>
   )
 }

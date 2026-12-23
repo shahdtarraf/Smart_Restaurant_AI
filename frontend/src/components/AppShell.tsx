@@ -1,28 +1,46 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import {
+  Activity,
+  BarChart3,
+  Bell,
+  BookOpen,
+  Boxes,
+  CalendarClock,
+  CalendarDays,
+  ChefHat,
+  ChevronDown,
+  ClipboardList,
+  ConciergeBell,
+  FileBarChart,
+  Hourglass,
+  LayoutDashboard,
+  LayoutGrid,
+  LogOut,
+  Menu as MenuIcon,
+  PanelRightClose,
+  PanelRightOpen,
+  Receipt,
+  ShoppingCart,
+  Sparkles,
+  UserCog,
+  UserRound,
+  UtensilsCrossed,
+  Workflow,
+  type LucideIcon,
+} from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import { useDomainRealtime } from '../hooks/useDomainRealtime'
+import { refreshUnreadCount, useUnreadCount } from '../hooks/useUnreadCount'
 import AppLink from '../router/AppLink'
 import { navigateTo, useLocationPath } from '../router/navigation'
 import { getSharedCartCount } from '../services/cartStorage'
-import { notificationsApi } from '../services/phase8Service'
 import { ROLE_HOME_PATH, ROLE_LABELS_AR, type UserRole } from '../types/auth'
-
-interface SidebarItem {
-  to: string
-  label: string
-  roles: UserRole[]
-  icon: IconKey
-  matchPrefix?: string
-  excludePrefix?: string
-  showUnreadBadge?: boolean
-  showCartBadge?: boolean
-}
-
-interface SidebarGroup {
-  id: string
-  title: string
-  items: SidebarItem[]
-}
 
 type IconKey =
   | 'dashboard'
@@ -45,192 +63,54 @@ type IconKey =
   | 'health'
   | 'reception'
 
-function NavIcon({ name }: { name: IconKey }) {
-  const common = {
-    width: 19,
-    height: 19,
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.9,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
-    'aria-hidden': true,
-  }
-  switch (name) {
-    case 'dashboard':
-      return (
-        <svg {...common}>
-          <rect x="3" y="3" width="8" height="8" rx="2" />
-          <rect x="13" y="3" width="8" height="5" rx="2" />
-          <rect x="13" y="10" width="8" height="11" rx="2" />
-          <rect x="3" y="13" width="8" height="8" rx="2" />
-        </svg>
-      )
-    case 'menu':
-      return (
-        <svg {...common}>
-          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-          <line x1="8" y1="7" x2="16" y2="7" />
-          <line x1="8" y1="11" x2="14" y2="11" />
-        </svg>
-      )
-    case 'cart':
-      return (
-        <svg {...common}>
-          <circle cx="9" cy="21" r="1" />
-          <circle cx="20" cy="21" r="1" />
-          <path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" />
-        </svg>
-      )
-    case 'orders':
-      return (
-        <svg {...common}>
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="13" y2="17" />
-        </svg>
-      )
-    case 'kitchen':
-      return (
-        <svg {...common}>
-          <path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z" />
-          <line x1="6" y1="17" x2="18" y2="17" />
-        </svg>
-      )
-    case 'tables':
-      return (
-        <svg {...common}>
-          <rect x="3" y="8" width="18" height="4" rx="1" />
-          <line x1="6" y1="12" x2="6" y2="20" />
-          <line x1="18" y1="12" x2="18" y2="20" />
-          <line x1="12" y1="12" x2="12" y2="20" />
-        </svg>
-      )
-    case 'calendar':
-      return (
-        <svg {...common}>
-          <rect x="3" y="4" width="18" height="18" rx="2" />
-          <line x1="16" y1="2" x2="16" y2="6" />
-          <line x1="8" y1="2" x2="8" y2="6" />
-          <line x1="3" y1="10" x2="21" y2="10" />
-        </svg>
-      )
-    case 'waitlist':
-      return (
-        <svg {...common}>
-          <circle cx="12" cy="12" r="9" />
-          <polyline points="12 7 12 12 15 15" />
-        </svg>
-      )
-    case 'billing':
-      return (
-        <svg {...common}>
-          <rect x="2" y="5" width="20" height="14" rx="2" />
-          <line x1="2" y1="10" x2="22" y2="10" />
-        </svg>
-      )
-    case 'inventory':
-      return (
-        <svg {...common}>
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-          <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-          <line x1="12" y1="22.08" x2="12" y2="12" />
-        </svg>
-      )
-    case 'analytics':
-      return (
-        <svg {...common}>
-          <line x1="18" y1="20" x2="18" y2="10" />
-          <line x1="12" y1="20" x2="12" y2="4" />
-          <line x1="6" y1="20" x2="6" y2="14" />
-        </svg>
-      )
-    case 'ai':
-      return (
-        <svg {...common}>
-          <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z" />
-        </svg>
-      )
-    case 'automation':
-      return (
-        <svg {...common}>
-          <polyline points="16 3 21 3 21 8" />
-          <line x1="4" y1="20" x2="21" y2="3" />
-          <polyline points="21 16 21 21 16 21" />
-          <line x1="15" y1="15" x2="21" y2="21" />
-          <line x1="4" y1="4" x2="9" y2="9" />
-        </svg>
-      )
-    case 'staff':
-      return (
-        <svg {...common}>
-          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
-          <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-        </svg>
-      )
-    case 'reports':
-      return (
-        <svg {...common}>
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-          <path d="M14 2v6h6" />
-          <path d="M9 15l2 2 4-4" />
-        </svg>
-      )
-    case 'users':
-      return (
-        <svg {...common}>
-          <circle cx="12" cy="8" r="4" />
-          <path d="M4 20c0-4 4-6 8-6s8 2 8 6" />
-        </svg>
-      )
-    case 'bell':
-      return (
-        <svg {...common}>
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-        </svg>
-      )
-    case 'health':
-      return (
-        <svg {...common}>
-          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-        </svg>
-      )
-    case 'reception':
-      return (
-        <svg {...common}>
-          <path d="M2 18h20" />
-          <path d="M4 18a8 8 0 0 1 16 0" />
-          <line x1="12" y1="6" x2="12" y2="10" />
-          <line x1="9" y1="6" x2="15" y2="6" />
-        </svg>
-      )
-  }
+const ICONS: Record<IconKey, LucideIcon> = {
+  dashboard: LayoutDashboard,
+  menu: BookOpen,
+  cart: ShoppingCart,
+  orders: ClipboardList,
+  kitchen: ChefHat,
+  tables: LayoutGrid,
+  calendar: CalendarDays,
+  waitlist: Hourglass,
+  billing: Receipt,
+  inventory: Boxes,
+  analytics: BarChart3,
+  ai: Sparkles,
+  automation: Workflow,
+  staff: CalendarClock,
+  reports: FileBarChart,
+  users: UserCog,
+  bell: Bell,
+  health: Activity,
+  reception: ConciergeBell,
+}
+
+interface SidebarItem {
+  to: string
+  label: string
+  roles: UserRole[]
+  icon: IconKey
+  matchPrefix?: string
+  excludePrefix?: string
+  showUnreadBadge?: boolean
+  showCartBadge?: boolean
+}
+
+interface SidebarGroup {
+  id: string
+  title: string
+  items: SidebarItem[]
+}
+
+function NavIcon({ name, size = 19 }: { name: IconKey; size?: number }) {
+  const Icon = ICONS[name]
+  return <Icon size={size} strokeWidth={1.9} aria-hidden="true" />
 }
 
 function BrandEmblem({ sidebar = false }: { sidebar?: boolean }) {
   return (
     <span className={`brand-emblem ${sidebar ? 'brand-emblem--sidebar' : ''}`}>
-      <svg
-        width="22"
-        height="22"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
-        <path d="M7 2v20" />
-        <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />
-      </svg>
+      <UtensilsCrossed size={21} strokeWidth={1.9} aria-hidden="true" />
     </span>
   )
 }
@@ -305,7 +185,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
       },
       {
         to: '/kds',
-        label: 'شاشة المطبخ (KDS)',
+        label: 'شاشة المطبخ',
         roles: ['kitchen_staff', 'manager', 'owner'],
         icon: 'kitchen',
       },
@@ -393,7 +273,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
       },
       {
         to: '/ai-assistant',
-        label: 'المساعد الذكي (AI)',
+        label: 'المساعد الذكي',
         roles: ['manager', 'owner'],
         icon: 'ai',
       },
@@ -405,7 +285,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
       },
       {
         to: '/automation',
-        label: 'أتمتة العمليات (n8n)',
+        label: 'أتمتة العمليات',
         roles: ['manager', 'owner'],
         icon: 'automation',
       },
@@ -413,14 +293,15 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
   },
   {
     id: 'team_system',
-    title: 'الفريق والتنبيهات',
+    title: 'الفريق والنظام',
     items: [
       {
         to: '/staff',
-        label: 'جدولة الموظفين الذكية',
+        label: 'جدولة الموظفين',
         roles: ['manager', 'owner'],
         icon: 'staff',
         matchPrefix: '/staff',
+        excludePrefix: '/staff/my-schedule',
       },
       {
         to: '/staff/my-schedule',
@@ -450,7 +331,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
       },
       {
         to: '/health',
-        label: 'تشخيص صحة النظام',
+        label: 'تشخيص الخدمات',
         roles: ['manager', 'owner'],
         icon: 'health',
       },
@@ -461,7 +342,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
 function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith('/workspace/owner')) return 'لوحة المالك التنفيذية'
   if (pathname.startsWith('/workspace/management')) return 'لوحة مدير التشغيل'
-  if (pathname.startsWith('/workspace/customer')) return 'بوابة الزبون الذكية'
+  if (pathname.startsWith('/workspace/customer')) return 'بوابة الزبون'
   if (pathname.startsWith('/workspace/reception')) return 'لوحة الاستقبال والصالة'
   if (pathname.startsWith('/workspace/kitchen')) return 'لوحة عمليات المطبخ'
   if (pathname.startsWith('/workspace/inventory')) return 'لوحة المخزون والمستودع'
@@ -469,23 +350,32 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith('/menu')) return 'إدارة القائمة والوصفات'
   if (pathname === '/orders/new') return 'نقطة البيع وسلة الطلب'
   if (pathname.startsWith('/orders')) return 'إدارة وتتبع الطلبات'
-  if (pathname === '/kds') return 'شاشة عرض المطبخ الحية (KDS)'
+  if (pathname === '/kds') return 'شاشة المطبخ المباشرة'
   if (pathname.startsWith('/inventory')) return 'إدارة المخزون والمستودع'
   if (pathname === '/tables') return 'خريطة الطاولات والصالة'
   if (pathname.startsWith('/reservations')) return 'إدارة الحجوزات والتقويم'
-  if (pathname.startsWith('/waitlist')) return 'قائمة الانتظار الذكية'
+  if (pathname.startsWith('/waitlist')) return 'قائمة الانتظار'
   if (pathname.startsWith('/billing')) return 'الفواتير والمدفوعات'
-  if (pathname === '/analytics') return 'التحليلات والتنبؤ الإحصائي'
-  if (pathname === '/ai-assistant') return 'المساعد الذكي للمالك والمدير'
-  if (pathname === '/automation') return 'محرك الأتمتة (n8n)'
+  if (pathname === '/analytics') return 'التحليلات والتنبؤ'
+  if (pathname === '/ai-assistant') return 'المساعد الذكي'
+  if (pathname === '/automation') return 'أتمتة العمليات'
   if (pathname === '/staff/my-schedule') return 'جدول وردياتي'
-  if (pathname.startsWith('/staff')) return 'جدولة الموظفين الذكية'
+  if (pathname.startsWith('/staff')) return 'جدولة الموظفين'
   if (pathname === '/reports') return 'التقارير المتقدمة والتصدير'
-  if (pathname === '/notifications') return 'مركز الإشعارات الذكي'
-  if (pathname === '/admin/users') return 'إدارة المستخدمين والأدوار'
-  if (pathname === '/profile') return 'الملف الشخصي وتفضيلات الحساب'
-  if (pathname === '/health') return 'التشخيص التقني لصحة الخدمات'
+  if (pathname === '/notifications') return 'مركز الإشعارات'
+  if (pathname === '/admin/users') return 'المستخدمون والأدوار'
+  if (pathname === '/profile') return 'الملف الشخصي'
+  if (pathname === '/health') return 'تشخيص الخدمات'
   return 'مطعم الذكاء المتكامل'
+}
+
+function isItemActive(item: SidebarItem, pathname: string): boolean {
+  if (pathname === item.to) return true
+  if (item.excludePrefix && pathname.startsWith(item.excludePrefix)) {
+    return false
+  }
+  if (item.matchPrefix && pathname.startsWith(item.matchPrefix)) return true
+  return false
 }
 
 export default function AppShell({ children }: { children: ReactNode }) {
@@ -494,18 +384,18 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileOpenPath, setMobileOpenPath] = useState<string | null>(null)
   const [userMenuOpenPath, setUserMenuOpenPath] = useState<string | null>(null)
-  const [unreadCount, setUnreadCount] = useState(0)
   const [cartCount, setCartCount] = useState(() => getSharedCartCount())
-  const [notifTick, setNotifTick] = useState(0)
+  const [tooltip, setTooltip] = useState<{ label: string; top: number } | null>(
+    null,
+  )
   const userMenuRef = useRef<HTMLDivElement | null>(null)
 
   const mobileOpen = mobileOpenPath === pathname
   const userMenuOpen = userMenuOpenPath === pathname
   const isAuthenticated = Boolean(user && user.accountStatus === 'active')
 
-  const triggerNotifRefresh = useCallback(() => {
-    setNotifTick((t) => t + 1)
-  }, [])
+  // مصدر حالة واحد للعداد: الجرس + القائمة الجانبية + مركز الإشعارات
+  const unreadCount = useUnreadCount(isAuthenticated, pathname)
 
   useEffect(() => {
     const syncCart = () => setCartCount(getSharedCartCount())
@@ -523,32 +413,24 @@ export default function AppShell({ children }: { children: ReactNode }) {
         setUserMenuOpenPath(null)
       }
     }
-    document.addEventListener('mousedown', handleOutside)
-    return () => document.removeEventListener('mousedown', handleOutside)
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    if (!isAuthenticated) {
-      return () => {
-        cancelled = true
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setUserMenuOpenPath(null)
+        setMobileOpenPath(null)
       }
     }
-    void notificationsApi
-      .getUnreadCount()
-      .then((res) => {
-        if (!cancelled) setUnreadCount(res.unreadCount)
-      })
-      .catch(() => undefined)
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('keydown', handleEscape)
     return () => {
-      cancelled = true
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('keydown', handleEscape)
     }
-  }, [isAuthenticated, pathname, notifTick])
+  }, [])
 
   useDomainRealtime({
     channelName: user ? `user-notifications:${user.id}` : 'noop',
     enabled: isAuthenticated,
-    onAuthoritativeRefresh: triggerNotifRefresh,
+    onAuthoritativeRefresh: () => void refreshUnreadCount(),
     fallbackPollMs: 45_000,
   })
 
@@ -560,20 +442,26 @@ export default function AppShell({ children }: { children: ReactNode }) {
     })).filter((g) => g.items.length > 0)
   }, [user])
 
+  const activeGroupTitle = useMemo(() => {
+    for (const g of visibleGroups) {
+      if (g.items.some((i) => isItemActive(i, pathname))) return g.title
+    }
+    return null
+  }, [visibleGroups, pathname])
+
   const handleLogout = async () => {
     setUserMenuOpenPath(null)
     await logout()
     navigateTo('/login', { replace: true })
   }
 
-  const isItemActive = (item: SidebarItem): boolean => {
-    if (pathname === item.to) return true
-    if (item.excludePrefix && pathname === item.excludePrefix) return false
-    if (item.matchPrefix && pathname.startsWith(item.matchPrefix)) return true
-    return false
+  const showTooltip = (label: string, el: HTMLElement) => {
+    if (!sidebarCollapsed) return
+    const rect = el.getBoundingClientRect()
+    setTooltip({ label, top: rect.top + rect.height / 2 })
   }
 
-  // واجهة الزوار (غير مسجلي الدخول) — نظيفة ومرحّبة بدون أي روابط تشخيص تقنية
+  // واجهة الزوار — نظيفة بلا أي روابط تشخيصية
   if (!isAuthenticated || !user) {
     return (
       <div className="app-shell app-shell--guest" dir="rtl">
@@ -599,7 +487,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <AppLink
                 to="/login"
                 className={`btn btn-sm ${
-                  pathname === '/login' ? 'btn-secondary' : 'btn-ghost'
+                  pathname === '/login' ? 'btn-secondary' : 'btn-outline'
                 }`}
               >
                 تسجيل الدخول
@@ -651,27 +539,44 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             className="sidebar-toggle-btn sidebar-toggle-btn--desktop"
-            aria-label={sidebarCollapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
-            title={sidebarCollapsed ? 'توسيع القائمة' : 'طي القائمة'}
-            onClick={() => setSidebarCollapsed((c) => !c)}
+            aria-label={
+              sidebarCollapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'
+            }
+            aria-expanded={!sidebarCollapsed}
+            onClick={() => {
+              setTooltip(null)
+              setSidebarCollapsed((c) => !c)
+            }}
           >
-            {sidebarCollapsed ? '«' : '»'}
+            {sidebarCollapsed ? (
+              <PanelRightOpen size={17} aria-hidden="true" />
+            ) : (
+              <PanelRightClose size={17} aria-hidden="true" />
+            )}
           </button>
         </div>
 
-        <nav className="sidebar-nav">
+        <nav
+          className="sidebar-nav"
+          onMouseLeave={() => setTooltip(null)}
+          onScroll={() => setTooltip(null)}
+        >
           {visibleGroups.map((group) => (
             <div key={group.id}>
               <div className="sidebar-group-title">{group.title}</div>
               <div className="sidebar-group-list">
                 {group.items.map((item) => {
-                  const active = isItemActive(item)
+                  const active = isItemActive(item, pathname)
                   return (
                     <AppLink
                       key={item.to}
                       to={item.to}
                       className={`sidebar-link ${active ? 'active' : ''}`}
-                      title={sidebarCollapsed ? item.label : undefined}
+                      aria-current={active ? 'page' : undefined}
+                      aria-label={sidebarCollapsed ? item.label : undefined}
+                      onMouseEnter={(e) => showTooltip(item.label, e.currentTarget)}
+                      onFocus={(e) => showTooltip(item.label, e.currentTarget)}
+                      onBlur={() => setTooltip(null)}
                     >
                       <span className="sidebar-icon">
                         <NavIcon name={item.icon} />
@@ -697,20 +602,30 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <AppLink
             to="/profile"
             className="sidebar-user-card"
-            style={{ textDecoration: 'none' }}
+            aria-label="الملف الشخصي"
+            onMouseEnter={(e) => showTooltip(user.fullName, e.currentTarget)}
+            onMouseLeave={() => setTooltip(null)}
           >
             <span className="user-avatar" aria-hidden="true">
               {initials || 'U'}
             </span>
             <span className="sidebar-user-meta">
               <span className="sidebar-user-name">{user.fullName}</span>
-              <span className="sidebar-user-role">
-                {ROLE_LABELS_AR[user.role]}
-              </span>
+              <span className="sidebar-user-role">{ROLE_LABELS_AR[user.role]}</span>
             </span>
           </AppLink>
         </div>
       </aside>
+
+      {sidebarCollapsed && tooltip && (
+        <div
+          className="sidebar-tooltip"
+          role="tooltip"
+          style={{ top: tooltip.top, right: 'calc(var(--sidebar-collapsed-width) + 8px)' }}
+        >
+          {tooltip.label}
+        </div>
+      )}
 
       <div
         className={`app-content-frame ${
@@ -723,31 +638,26 @@ export default function AppShell({ children }: { children: ReactNode }) {
               type="button"
               className="mobile-menu-btn"
               aria-label="فتح قائمة التنقل"
+              aria-expanded={mobileOpen}
               onClick={() =>
                 setMobileOpenPath((cur) => (cur === pathname ? null : pathname))
               }
             >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-              >
-                <line x1="3" y1="6" x2="21" y2="6" />
-                <line x1="3" y1="12" x2="21" y2="12" />
-                <line x1="3" y1="18" x2="21" y2="18" />
-              </svg>
+              <MenuIcon size={20} aria-hidden="true" />
             </button>
-            <h2 className="topbar-title">{resolvePageTitle(pathname)}</h2>
+            <div className="topbar-heading">
+              <h2 className="topbar-title">{resolvePageTitle(pathname)}</h2>
+              {activeGroupTitle && (
+                <span className="topbar-crumb">{activeGroupTitle}</span>
+              )}
+            </div>
           </div>
 
           <div className="topbar-left">
             {(user.role === 'customer' || user.role === 'receptionist') &&
               cartCount > 0 && (
-                <AppLink to="/orders/new" className="btn btn-sm btn-gold">
+                <AppLink to="/orders/new" className="btn btn-sm btn-primary">
+                  <ShoppingCart size={16} aria-hidden="true" />
                   السلة ({cartCount})
                 </AppLink>
               )}
@@ -755,10 +665,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
             <AppLink
               to="/notifications"
               className="topbar-bell"
-              aria-label="مركز الإشعارات"
+              aria-label={
+                unreadCount > 0
+                  ? `مركز الإشعارات — ${unreadCount} غير مقروء`
+                  : 'مركز الإشعارات'
+              }
               title="مركز الإشعارات"
             >
-              <NavIcon name="bell" />
+              <Bell size={19} aria-hidden="true" />
               {unreadCount > 0 && (
                 <span className="topbar-bell-count">
                   {unreadCount > 99 ? '99+' : unreadCount}
@@ -773,47 +687,44 @@ export default function AppShell({ children }: { children: ReactNode }) {
                 aria-expanded={userMenuOpen}
                 aria-haspopup="menu"
                 onClick={() =>
-                  setUserMenuOpenPath((cur) =>
-                    cur === pathname ? null : pathname,
-                  )
+                  setUserMenuOpenPath((cur) => (cur === pathname ? null : pathname))
                 }
               >
                 <span
                   className="user-avatar"
-                  style={{ width: 30, height: 30, fontSize: '0.78rem' }}
+                  style={{ width: 30, height: 30, fontSize: '0.75rem' }}
+                  aria-hidden="true"
                 >
                   {initials || 'U'}
                 </span>
-                <span style={{ fontSize: '0.86rem', fontWeight: 700 }}>
-                  {user.fullName.split(' ')[0]}
+                <span className="user-menu-trigger-meta">
+                  <span className="user-menu-trigger-name">{user.fullName}</span>
+                  <span className="user-menu-trigger-role">
+                    {ROLE_LABELS_AR[user.role]}
+                  </span>
                 </span>
-                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                  ▾
-                </span>
+                <ChevronDown size={15} aria-hidden="true" />
               </button>
 
               {userMenuOpen && (
                 <div className="user-menu-dropdown" role="menu">
                   <div className="user-menu-header">
-                    <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>
                       {user.fullName}
                     </div>
                     <div
                       style={{
-                        fontSize: '0.78rem',
-                        color: 'var(--gold-700)',
-                        fontWeight: 700,
+                        fontSize: '0.76rem',
+                        color: 'var(--forest-700)',
+                        fontWeight: 600,
                       }}
                     >
                       {ROLE_LABELS_AR[user.role]}
                     </div>
                   </div>
-                  <AppLink
-                    to="/profile"
-                    className="user-menu-item"
-                    role="menuitem"
-                  >
-                    الملف الشخصي وتفضيلات الحساب
+                  <AppLink to="/profile" className="user-menu-item" role="menuitem">
+                    <UserRound size={16} aria-hidden="true" />
+                    الملف الشخصي
                   </AppLink>
                   {user.role !== 'customer' && (
                     <AppLink
@@ -821,16 +732,14 @@ export default function AppShell({ children }: { children: ReactNode }) {
                       className="user-menu-item"
                       role="menuitem"
                     >
+                      <CalendarClock size={16} aria-hidden="true" />
                       جدول وردياتي
                     </AppLink>
                   )}
                   {(user.role === 'manager' || user.role === 'owner') && (
-                    <AppLink
-                      to="/health"
-                      className="user-menu-item"
-                      role="menuitem"
-                    >
-                      تشخيص صحة الخدمات
+                    <AppLink to="/health" className="user-menu-item" role="menuitem">
+                      <Activity size={16} aria-hidden="true" />
+                      تشخيص الخدمات
                     </AppLink>
                   )}
                   <button
@@ -839,6 +748,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                     className="user-menu-item user-menu-item--danger"
                     onClick={() => void handleLogout()}
                   >
+                    <LogOut size={16} aria-hidden="true" />
                     تسجيل الخروج
                   </button>
                 </div>

@@ -1,3 +1,6 @@
+import { Star } from 'lucide-react'
+import { formatNumber } from '../../utils/format'
+
 export function StarRatingInput({
   value,
   onChange,
@@ -22,7 +25,12 @@ export function StarRatingInput({
           aria-checked={value === star}
           role="radio"
         >
-          ★
+          <Star
+            size={20}
+            strokeWidth={1.75}
+            fill={star <= value ? 'currentColor' : 'none'}
+            aria-hidden="true"
+          />
         </button>
       ))}
     </div>
@@ -36,7 +44,7 @@ export function StarRatingDisplay({
   rating: number
   count?: number
 }) {
-  const rounded = Math.round(rating)
+  const rounded = Math.max(0, Math.min(5, Math.round(rating)))
   return (
     <span
       style={{
@@ -47,16 +55,33 @@ export function StarRatingDisplay({
         fontWeight: 700,
       }}
     >
-      <span style={{ color: 'var(--gold-500)', letterSpacing: '1px' }}>
-        {'★'.repeat(Math.max(0, Math.min(5, rounded)))}
-        <span style={{ color: '#d6cfc0' }}>
-          {'★'.repeat(Math.max(0, 5 - Math.max(0, Math.min(5, rounded))))}
-        </span>
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '0.1rem',
+          color: 'var(--gold-500)',
+        }}
+        aria-hidden="true"
+      >
+        {[1, 2, 3, 4, 5].map((idx) => (
+          <Star
+            key={idx}
+            size={14}
+            strokeWidth={1.75}
+            fill={idx <= rounded ? 'currentColor' : 'none'}
+            color={idx <= rounded ? 'var(--gold-500)' : '#d6cfc0'}
+          />
+        ))}
       </span>
-      <span>{rating > 0 ? rating.toFixed(1) : 'جديد'}</span>
+      <span className="num">
+        {rating > 0
+          ? formatNumber(rating, { minFractionDigits: 1, maxFractionDigits: 1 })
+          : 'جديد'}
+      </span>
       {typeof count === 'number' && count > 0 && (
-        <span className="muted-text" style={{ fontWeight: 500 }}>
-          ({count})
+        <span className="muted-text num" style={{ fontWeight: 500 }}>
+          ({formatNumber(count)})
         </span>
       )}
     </span>
