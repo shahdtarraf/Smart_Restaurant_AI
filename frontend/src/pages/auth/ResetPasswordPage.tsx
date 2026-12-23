@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { UtensilsCrossed } from 'lucide-react'
 import { resolvePasswordRecoveryTokenFromUrl } from '../../lib/supabase'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
@@ -74,6 +75,16 @@ export default function ResetPasswordPage() {
   return (
     <section className="auth-shell" dir="rtl">
       <div className="auth-card">
+        <div className="auth-card-brand">
+          <span className="brand-emblem">
+            <UtensilsCrossed size={20} strokeWidth={2} aria-hidden="true" />
+          </span>
+          <div>
+            <div className="brand-name-ar">مطعم الذكاء المتكامل</div>
+            <div className="brand-name-en">Smart Restaurant AI</div>
+          </div>
+        </div>
+
         <h1>تعيين كلمة مرور جديدة</h1>
         <p className="muted-text">
           أدخل كلمة المرور الجديدة لإتمام استعادة حسابك وفك أي قفل مؤقت ناتج عن محاولات سابقة.
@@ -148,7 +159,7 @@ export default function ResetPasswordPage() {
 
             <button
               type="submit"
-              className="btn btn-primary"
+              className={`btn btn-primary btn-lg btn-block ${isSubmitting ? 'is-loading' : ''}`}
               disabled={isSubmitting}
             >
               {isSubmitting ? 'جارٍ التحديث…' : 'حفظ كلمة المرور الجديدة'}

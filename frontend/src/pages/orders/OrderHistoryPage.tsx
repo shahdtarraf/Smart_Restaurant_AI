@@ -10,17 +10,20 @@ import {
   type OrderSummary,
   type OrderType,
 } from '../../types/orders'
-
-function formatMoney(val: number): string {
-  return `${val.toLocaleString('ar-SY', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ل.س`
-}
+import {
+  arabicCount,
+  formatDateTime,
+  formatFraction,
+  formatMoney,
+  formatNumber,
+  formatRef,
+} from '../../utils/format'
+import { TableLabel, minutesLabel } from './orderDisplay'
 
 export default function OrderHistoryPage() {
   const { user } = useAuth()
   const isKitchen = user?.role === 'kitchen_staff'
+  const isCustomer = user?.role === 'customer'
 
   const [historyStatus, setHistoryStatus] = useState<'completed' | 'cancelled'>(
     'completed',
@@ -88,9 +91,11 @@ export default function OrderHistoryPage() {
       <section className="surface-card">
         <div className="surface-header">
           <div>
-            <h1>سجل الطلبات التاريخي والأرشيف</h1>
+            <h1>{isCustomer ? 'سجل طلباتي السابقة' : 'سجل الطلبات والأرشيف'}</h1>
             <p className="muted-text" style={{ marginBottom: 0 }}>
-              أرشيف الطلبات المكتملة والملغاة مع الاحتفاظ الكامل بلقطات الأسعار والأسماء وحركات المخزون.
+              {isCustomer
+                ? 'استعرض طلباتك المكتملة والملغاة وتفاصيلها السابقة.'
+                : 'أرشيف الطلبات المكتملة والملغاة مع كامل التفاصيل وحركات المخزون.'}
             </p>
           </div>
         </div>
@@ -172,8 +177,8 @@ export default function OrderHistoryPage() {
 
         <div className="kpi-grid" style={{ marginBottom: '1rem' }}>
           <div className="kpi-card">
-            <span className="kpi-label">عدد السجلات المطابقة</span>
-            <span className="kpi-value">{total}</span>
+            <span className="kpi-label">عدد الطلبات المطابقة</span>
+            <span className="kpi-value">{formatNumber(total)}</span>
           </div>
           {!isKitchen && (
             <div className="kpi-card">
@@ -206,53 +211,58 @@ export default function OrderHistoryPage() {
                   <th>رقم الطلب</th>
                   <th>التاريخ</th>
                   <th>النوع / الطاولة</th>
-                  {!isKitchen && <th>الزبون</th>}
+                  {!isKitchen && !isCustomer && <th>الزبون</th>}
                   {!isKitchen && <th>الإجمالي</th>}
-                  <th>حالة المخزون</th>
-                  <th>زمن التحضير / سبب الإلغاء</th>
+                  {!isCustomer && <th>حالة المخزون</th>}
+                  <th>{isCustomer ? 'الحالة / الملاحظات' : 'زمن التحضير / سبب الإلغاء'}</th>
                   <th>التفاصيل</th>
                 </tr>
               </thead>
               <tbody>
                 {orders.map((ord) => (
                   <tr key={ord.id}>
-                    <td>
-                      <strong>{ord.orderNumber}</strong>
+                    <td className="nowrap">
+                      <strong>{formatRef(ord.orderNumber)}</strong>
                     </td>
-                    <td>
-                      {new Date(ord.placedAt).toLocaleString('ar-SY', {
-                        dateStyle: 'short',
-                        timeStyle: 'short',
-                      })}
-                    </td>
+                    <td className="nowrap">{formatDateTime(ord.placedAt)}</td>
                     <td>
                       {ord.orderTypeLabelAr}
-                      {ord.tableLabel ? ` • ${ord.tableLabel}` : ''}
+                      {ord.tableLabel && (
+                        <>
+                          {' '}• <TableLabel label={ord.tableLabel} />
+                        </>
+                      )}
                     </td>
-                    {!isKitchen && <td>{ord.customerName ?? 'زبون مباشر'}</td>}
+                    {!isKitchen && !isCustomer && (
+                      <td>{ord.customerName ?? 'زبون مباشر'}</td>
+                    )}
                     {!isKitchen && (
-                      <td>
+                      <td className="nowrap">
                         <strong>{formatMoney(ord.totalAmount)}</strong>
                       </td>
                     )}
-                    <td>
-                      <span className="field-hint">
-                        {INVENTORY_COMMITMENT_LABELS_AR[ord.inventoryState]}
-                      </span>
-                    </td>
+                    {!isCustomer && (
+                      <td>
+                        <span className="field-hint">
+                          {INVENTORY_COMMITMENT_LABELS_AR[ord.inventoryState]}
+                        </span>
+                      </td>
+                    )}
                     <td>
                       {ord.orderStatus === 'cancelled'
-                        ? ord.cancellationReason ?? '—'
-                        : ord.actualPrepMinutes !== null
-                          ? `${ord.actualPrepMinutes} دقيقة فعلياً`
-                          : `${ord.elapsedMinutes} دقيقة`}
+                        ? ord.cancellationReason ?? 'ملغي'
+                        : isCustomer
+                          ? 'مكتمل'
+                          : ord.actualPrepMinutes !== null
+                            ? `${minutesLabel(ord.actualPrepMinutes)} فعلياً`
+                            : minutesLabel(ord.elapsedMinutes)}
                     </td>
-                    <td>
+                    <td className="nowrap">
                       <AppLink
                         to={`/orders/${ord.id}`}
                         className="btn btn-sm btn-outline"
                       >
-                        عرض السجل
+                        التفاصيل
                       </AppLink>
                     </td>
                   </tr>
@@ -264,7 +274,14 @@ export default function OrderHistoryPage() {
 
         <div className="pagination-bar">
           <span>
-            صفحة {page} من {totalPages} (إجمالي {total} سجل)
+            صفحة {formatFraction(page, totalPages)} (
+            {arabicCount(total, {
+              one: 'طلب',
+              two: 'طلبان',
+              few: 'طلبات',
+              many: 'طلباً',
+            })}
+            )
           </span>
           <div style={{ display: 'flex', gap: '0.4rem' }}>
             <button

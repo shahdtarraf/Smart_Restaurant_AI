@@ -1,24 +1,17 @@
 import { useEffect, useState } from 'react'
+import { AlertTriangle, Boxes, Clock, Wallet } from 'lucide-react'
 import InventorySubnav from '../../components/InventorySubnav'
 import { ResponsiveBarChart } from '../../components/ui/Charts'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import { fetchInventoryDashboardApi } from '../../services/inventoryService'
 import type { InventoryDashboard } from '../../types/inventory'
+import { formatDateTime, formatMoney } from '../../utils/format'
 
 function formatCurrency(val: number): string {
-  return `${val.toLocaleString('ar-SY', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ل.س`
+  return formatMoney(val)
 }
 
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('ar-SY', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  })
-}
 
 export default function InventoryDashboardPage() {
   const [dashboard, setDashboard] = useState<InventoryDashboard | null>(null)
@@ -99,7 +92,12 @@ export default function InventoryDashboardPage() {
             <>
               <div className="kpi-grid">
                 <div className="kpi-card">
-                  <span className="kpi-label">المكونات الأولية النشطة</span>
+                  <div className="kpi-head">
+                    <span className="kpi-label">المكونات الأولية النشطة</span>
+                    <span className="kpi-icon kpi-icon-brand" aria-hidden="true">
+                      <Boxes size={18} strokeWidth={1.9} />
+                    </span>
+                  </div>
                   <span className="kpi-value">
                     {dashboard.totalActiveIngredients}
                   </span>
@@ -110,7 +108,21 @@ export default function InventoryDashboardPage() {
                 </div>
 
                 <div className="kpi-card">
-                  <span className="kpi-label">تنبيهات انخفاض ونفاد المخزون</span>
+                  <div className="kpi-head">
+                    <span className="kpi-label">تنبيهات انخفاض ونفاد المخزون</span>
+                    <span
+                      className={`kpi-icon ${
+                        dashboard.outOfStockCount + dashboard.criticalStockCount > 0
+                          ? 'kpi-icon-danger'
+                          : dashboard.lowStockCount > 0
+                            ? 'kpi-icon-warning'
+                            : 'kpi-icon-success'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <AlertTriangle size={18} strokeWidth={1.9} />
+                    </span>
+                  </div>
                   <span
                     className="kpi-value"
                     style={{
@@ -133,7 +145,12 @@ export default function InventoryDashboardPage() {
                 </div>
 
                 <div className="kpi-card">
-                  <span className="kpi-label">مراقبة الصلاحية التقديرية</span>
+                  <div className="kpi-head">
+                    <span className="kpi-label">مراقبة الصلاحية التقديرية</span>
+                    <span className="kpi-icon kpi-icon-warning" aria-hidden="true">
+                      <Clock size={18} strokeWidth={1.9} />
+                    </span>
+                  </div>
                   <span className="kpi-value">
                     {dashboard.expiringSoonCount + dashboard.expiredShelfLifeCount}
                   </span>
@@ -144,7 +161,12 @@ export default function InventoryDashboardPage() {
                 </div>
 
                 <div className="kpi-card">
-                  <span className="kpi-label">التقييم المالي للمخزون القائم</span>
+                  <div className="kpi-head">
+                    <span className="kpi-label">التقييم المالي للمخزون القائم</span>
+                    <span className="kpi-icon kpi-icon-gold" aria-hidden="true">
+                      <Wallet size={18} strokeWidth={1.9} />
+                    </span>
+                  </div>
                   <span className="kpi-value" style={{ fontSize: '1.35rem' }}>
                     {formatCurrency(dashboard.totalStockValuation)}
                   </span>

@@ -1,10 +1,33 @@
 import { useEffect, useState } from 'react'
-import { ResponsiveAreaChart, ResponsiveBarChart, ProgressGauge } from '../../components/ui/Charts'
+import {
+  AlertTriangle,
+  ClipboardList,
+  FileBarChart,
+  Receipt,
+  RefreshCw,
+  Sparkles,
+  Star,
+  TrendingDown,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react'
+import {
+  ProgressGauge,
+  ResponsiveAreaChart,
+  ResponsiveBarChart,
+} from '../../components/ui/Charts'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import { aiAssistantApi, analyticsApi } from '../../services/phase8Service'
 import { formatCurrencyAmount } from '../../types/phase7'
 import type { AiAssistantStatus, AnalyticsOverview } from '../../types/phase8'
+import {
+  arabicCount,
+  formatFraction,
+  formatNumber,
+  formatPercent,
+  formatQty,
+} from '../../utils/format'
 
 type DatePreset = 'today' | '7d' | '30d' | 'custom'
 
@@ -100,13 +123,15 @@ export default function OwnerDashboardPage() {
         </div>
         <div className="inline-actions">
           <AppLink to="/ai-assistant" className="btn btn-gold">
-            استشارة المساعد الذكي AI
+            <Sparkles size={16} aria-hidden="true" />
+            استشارة المساعد الذكي
           </AppLink>
           <AppLink
             to="/reports"
             className="btn btn-secondary"
             style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' }}
           >
+            <FileBarChart size={16} aria-hidden="true" />
             التقارير والتصدير
           </AppLink>
         </div>
@@ -159,11 +184,12 @@ export default function OwnerDashboardPage() {
             />
             <button
               type="button"
-              className="btn btn-sm btn-primary"
+              className={`btn btn-sm btn-primary ${loading ? 'is-loading' : ''}`}
               disabled={loading}
               onClick={handleRefresh}
             >
-              {loading ? 'جارٍ التحديث…' : 'تحديث'}
+              <RefreshCw size={14} aria-hidden="true" />
+              تحديث
             </button>
           </div>
         </div>
@@ -185,31 +211,59 @@ export default function OwnerDashboardPage() {
         overview && (
           <>
             <div className="kpi-grid">
-              <div className="kpi-tile kpi-tile--gold">
-                <span className="kpi-label">إجمالي المبيعات ({overview.period.daysCount} يوم)</span>
+              <div className="kpi-card">
+                <span className="kpi-icon kpi-icon--gold">
+                  <Wallet size={19} aria-hidden="true" />
+                </span>
+                <span className="kpi-label">
+                  إجمالي المبيعات (
+                  {arabicCount(overview.period.daysCount, {
+                    one: 'يوم',
+                    two: 'يومان',
+                    few: 'أيام',
+                    many: 'يوماً',
+                  })}
+                  )
+                </span>
                 <span className="kpi-value">
                   {formatCurrencyAmount(overview.sales.totals.grossOrderSales, cur)}
                 </span>
-                <span className="kpi-sub">
-                  {salesDelta !== null
-                    ? `${salesDelta >= 0 ? '▲' : '▼'} ${salesDelta}% عن الفترة السابقة`
-                    : 'لا توجد بيانات فترة سابقة للمقارنة'}
-                </span>
+                {salesDelta !== null ? (
+                  <span
+                    className={`kpi-trend ${salesDelta >= 0 ? 'kpi-trend--up' : 'kpi-trend--down'}`}
+                  >
+                    {salesDelta >= 0 ? (
+                      <TrendingUp size={13} aria-hidden="true" />
+                    ) : (
+                      <TrendingDown size={13} aria-hidden="true" />
+                    )}
+                    {salesDelta >= 0 ? '+' : ''}
+                    {formatNumber(salesDelta, { maxFractionDigits: 1 })}%
+                  </span>
+                ) : (
+                  <span className="kpi-sub">لا توجد بيانات فترة سابقة للمقارنة</span>
+                )}
               </div>
 
-              <div className="kpi-tile">
+              <div className="kpi-card">
+                <span className="kpi-icon">
+                  <ClipboardList size={19} aria-hidden="true" />
+                </span>
                 <span className="kpi-label">الطلبات الفعّالة</span>
                 <span className="kpi-value">
-                  {overview.sales.totals.nonCancelledOrdersCount}
+                  {formatNumber(overview.sales.totals.nonCancelledOrdersCount)}
                 </span>
                 <span className="kpi-sub">
-                  مكتملة: {overview.sales.totals.completedOrdersCount} • ملغاة:{' '}
-                  {overview.sales.totals.cancelledOrdersCount}
+                  مكتملة: {formatNumber(overview.sales.totals.completedOrdersCount)} • ملغاة:{' '}
+                  {formatNumber(overview.sales.totals.cancelledOrdersCount)}
                 </span>
               </div>
 
-              <div className="kpi-tile">
-                <span className="kpi-label">متوسط قيمة الطلب (AOV)</span>
+              <div className="kpi-card">
+                <span className="kpi-icon kpi-icon--info">
+                  <TrendingUp size={19} aria-hidden="true" />
+                </span>
+                <span className="kpi-label">متوسط قيمة الطلب</span>
                 <span className="kpi-value">
                   {formatCurrencyAmount(overview.sales.totals.averageOrderValue, cur)}
                 </span>
@@ -218,36 +272,52 @@ export default function OwnerDashboardPage() {
                 </span>
               </div>
 
-              <div className={`kpi-tile ${overview.billing.summary.outstandingBalance > 0 ? 'kpi-tile--warning' : 'kpi-tile--success'}`}>
+              <div className="kpi-card">
+                <span
+                  className={`kpi-icon ${overview.billing.summary.outstandingBalance > 0 ? 'kpi-icon--warning' : 'kpi-icon--success'}`}
+                >
+                  <Receipt size={19} aria-hidden="true" />
+                </span>
                 <span className="kpi-label">الفواتير غير المسددة</span>
                 <span className="kpi-value">
                   {formatCurrencyAmount(overview.billing.summary.outstandingBalance, cur)}
                 </span>
                 <span className="kpi-sub">
-                  فواتير مفتوحة: {overview.billing.summary.issuedOrOpenCount} من {overview.billing.summary.totalInvoicesCount}
+                  فواتير مفتوحة:{' '}
+                  {formatFraction(
+                    overview.billing.summary.issuedOrOpenCount,
+                    overview.billing.summary.totalInvoicesCount,
+                  )}
                 </span>
               </div>
 
-              <div className={`kpi-tile ${criticalInvCount > 0 ? 'kpi-tile--danger' : 'kpi-tile--success'}`}>
+              <div className="kpi-card">
+                <span
+                  className={`kpi-icon ${criticalInvCount > 0 ? 'kpi-icon--danger' : 'kpi-icon--success'}`}
+                >
+                  <AlertTriangle size={19} aria-hidden="true" />
+                </span>
                 <span className="kpi-label">تنبيهات المخزون الحرج</span>
-                <span className="kpi-value">
-                  {criticalInvCount}
-                </span>
+                <span className="kpi-value">{formatNumber(criticalInvCount)}</span>
                 <span className="kpi-sub">
-                  منخفض: {overview.inventory.summary.lowStockCount} • نافد: {overview.inventory.summary.outOfStockCount}
+                  منخفض: {formatNumber(overview.inventory.summary.lowStockCount)} • نافد:{' '}
+                  {formatNumber(overview.inventory.summary.outOfStockCount)}
                 </span>
               </div>
 
-              <div className="kpi-tile kpi-tile--gold">
+              <div className="kpi-card">
+                <span className="kpi-icon kpi-icon--gold">
+                  <Star size={19} aria-hidden="true" />
+                </span>
                 <span className="kpi-label">رضا الزبائن والتقييم</span>
                 <span className="kpi-value">
                   {overview.customerSatisfaction && overview.customerSatisfaction.totalReviews > 0
-                    ? `${overview.customerSatisfaction.avgOverallRating.toFixed(1)} ★ (${overview.customerSatisfaction.satisfactionPct}%)`
-                    : 'لا توجد تقييمات بعد'}
+                    ? `${formatNumber(overview.customerSatisfaction.avgOverallRating, { minFractionDigits: 1, maxFractionDigits: 1 })} (${formatPercent(overview.customerSatisfaction.satisfactionPct, 0)})`
+                    : 'لا توجد تقييمات'}
                 </span>
                 <span className="kpi-sub">
                   {overview.customerSatisfaction
-                    ? `${overview.customerSatisfaction.totalReviews} تقييم • متابعة معلقة: ${overview.customerSatisfaction.pendingFollowupsCount}`
+                    ? `${arabicCount(overview.customerSatisfaction.totalReviews, { one: 'تقييم', two: 'تقييمان', few: 'تقييمات', many: 'تقييماً' })} • متابعة معلقة: ${formatNumber(overview.customerSatisfaction.pendingFollowupsCount)}`
                     : 'مربوط بتقييمات الطلبات المسلّمة'}
                 </span>
               </div>
@@ -391,7 +461,8 @@ export default function OwnerDashboardPage() {
                         <div>
                           <strong>{w.nameAr}</strong>
                           <div className="field-hint">
-                            المتاح: {w.availableQty} {w.unit} • الحد الأدنى: {w.minThreshold} {w.unit}
+                            المتاح: {formatQty(w.availableQty, w.unit)} • الحد الأدنى:{' '}
+                            {formatQty(w.minThreshold, w.unit)}
                           </div>
                         </div>
                         <span className={`status-badge status-${w.stockStatus}`}>
@@ -447,7 +518,7 @@ export default function OwnerDashboardPage() {
                       tone={overview.kitchenWorkload.onTimeRatePct >= 85 ? 'success' : 'warning'}
                     />
                     <ProgressGauge
-                      label={`إشغال طاقة المطبخ (${overview.kitchenWorkload.activeOrdersCount} / ${overview.kitchenWorkload.capacityLimit} طلب)`}
+                      label={`إشغال طاقة المطبخ (${formatFraction(overview.kitchenWorkload.activeOrdersCount, overview.kitchenWorkload.capacityLimit)})`}
                       percent={overview.kitchenWorkload.utilizationPct}
                       tone={overview.kitchenWorkload.utilizationPct >= 80 ? 'danger' : 'brand'}
                     />

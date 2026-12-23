@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react'
 import OrdersSubnav from '../../components/OrdersSubnav'
+import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../context/useAuth'
 import { navigateTo } from '../../router/navigation'
 import { ApiError } from '../../services/api'
@@ -26,6 +27,7 @@ import {
   ORDER_TYPE_LABELS_AR,
   type OrderType,
 } from '../../types/orders'
+import { formatMoney } from '../../utils/format'
 
 interface CartLine {
   menuItem: PublicMenuItem
@@ -33,15 +35,9 @@ interface CartLine {
   specialInstructions: string
 }
 
-function formatMoney(val: number): string {
-  return `${val.toLocaleString('ar-SY', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ل.س`
-}
-
 export default function CreateOrderPosPage() {
   const { user } = useAuth()
+  const toast = useToast()
   const isStaff =
     user?.role === 'receptionist' ||
     user?.role === 'manager' ||
@@ -353,13 +349,15 @@ export default function CreateOrderPosPage() {
       })
       clearSharedCart()
       setIdempotencyKey(generateOrderIdempotencyKey())
+      toast.success('تم إرسال الطلب بنجاح')
       navigateTo(`/orders/${created.id}`)
     } catch (err) {
-      setErrorMsg(
+      const msg =
         err instanceof ApiError
           ? err.message
-          : 'تعذّر إرسال الطلب؛ يرجى مراجعة توفر المكونات والمحاولة مجدداً',
-      )
+          : 'تعذّر إرسال الطلب؛ يرجى مراجعة توفر الأصناف والمحاولة مجدداً'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setIsSubmitting(false)
     }
@@ -373,9 +371,11 @@ export default function CreateOrderPosPage() {
         <section className="surface-card">
           <div className="surface-header">
             <div>
-              <h1>إنشاء طلب جديد / نقطة البيع (POS)</h1>
+              <h1>{isStaff ? 'إنشاء طلب جديد — نقطة البيع' : 'سلة الطلب وإتمامه'}</h1>
               <p className="muted-text" style={{ marginBottom: 0 }}>
-                تُجلب الأصناف والأسعار حصراً من قاعدة البيانات، ولا يُخصم أي مخزون عند تعديل السلة؛ يتم حجز المكونات عند اعتماد إنشاء الطلب والخصم الفعلي عند بدء التحضير في المطبخ.
+                {isStaff
+                  ? 'اختر الأصناف وراجع توفرها قبل تأكيد الطلب وإرساله مباشرة إلى المطبخ.'
+                  : 'اختر أطباقك المفضلة وحدد نوع الطلب لإرساله إلى المطبخ فوراً.'}
               </p>
             </div>
           </div>
@@ -512,7 +512,11 @@ export default function CreateOrderPosPage() {
 
           {activeValidation && activeValidation.blockingIssues.length > 0 && (
             <div className="alert-banner alert-error" role="alert">
-              <strong>عوائق تحقق فوري من المخزون أو التوفر:</strong>
+              <strong>
+                {isStaff
+                  ? 'عوائق تحقق فوري من المخزون أو التوفر:'
+                  : 'تنبيهات توفر الأصناف المختارة:'}
+              </strong>
               <ul style={{ margin: '0.35rem 0 0', paddingInlineStart: '1.2rem' }}>
                 {activeValidation.blockingIssues.map((issue) => (
                   <li key={issue}>{issue}</li>
@@ -521,7 +525,7 @@ export default function CreateOrderPosPage() {
             </div>
           )}
 
-          {activeValidation && activeValidation.recipeWarnings.length > 0 && (
+          {isStaff && activeValidation && activeValidation.recipeWarnings.length > 0 && (
             <div className="alert-banner alert-warning">
               {activeValidation.recipeWarnings.join(' — ')}
             </div>
@@ -630,7 +634,7 @@ export default function CreateOrderPosPage() {
                             {formatMoney(
                               validatedLine?.unitPrice ?? line.menuItem.price,
                             )}
-                            {validatedLine
+                            {isStaff && validatedLine
                               ? ` • ${validatedLine.stationLabelAr}`
                               : ''}
                           </div>
@@ -728,7 +732,7 @@ export default function CreateOrderPosPage() {
             {cartLines.length > 0 && (
               <div className="order-totals-box">
                 <div className="order-totals-row">
-                  <span>المجموع الفرعي (سعر الخادم)</span>
+                  <span>{isStaff ? 'المجموع الفرعي (سعر الخادم)' : 'المجموع الفرعي'}</span>
                   <strong>{formatMoney(displaySubtotal)}</strong>
                 </div>
                 {parsedDiscount > 0 && (
@@ -759,7 +763,7 @@ export default function CreateOrderPosPage() {
 
             <button
               type="submit"
-              className="btn btn-primary"
+              className={`btn btn-primary ${isSubmitting ? 'is-loading' : ''}`}
               disabled={
                 isSubmitting ||
                 cartLines.length === 0 ||
@@ -767,8 +771,12 @@ export default function CreateOrderPosPage() {
               }
             >
               {isSubmitting
-                ? 'جارٍ إرسال الطلب وحجز المكونات ذرياً…'
-                : 'تأكيد وإرسال الطلب إلى النظام'}
+                ? isStaff
+                  ? 'جارٍ إرسال الطلب وحجز المكونات…'
+                  : 'جارٍ إرسال طلبك…'
+                : isStaff
+                  ? 'تأكيد وإرسال الطلب إلى النظام'
+                  : 'تأكيد وإرسال الطلب'}
             </button>
           </form>
         </aside>

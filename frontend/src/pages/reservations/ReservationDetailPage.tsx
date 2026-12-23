@@ -1,5 +1,8 @@
+import { formatDateTime, formatRef } from '../../utils/format'
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import ReservationsSubnav from '../../components/ReservationsSubnav'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../context/useAuth'
 import { useDomainRealtime } from '../../hooks/useDomainRealtime'
 import AppLink from '../../router/AppLink'
@@ -14,6 +17,12 @@ import {
   markReservationNoShowApi,
   seatReservationApi,
 } from '../../services/phase7Service'
+import {
+  ORDER_PAYMENT_LABELS_AR,
+  ORDER_STATUS_LABELS_AR,
+  type OrderLifecycleStatus,
+  type OrderPaymentStatus,
+} from '../../types/orders'
 import {
   RESERVATION_STATUS_LABELS_AR,
   type ReservationDetail,
@@ -34,6 +43,8 @@ export default function ReservationDetailPage({
   reservationId: string
 }) {
   const { user } = useAuth()
+  const toast = useToast()
+  const [confirmNoShow, setConfirmNoShow] = useState(false)
   const isStaff =
     user?.role === 'receptionist' ||
     user?.role === 'manager' ||
@@ -342,18 +353,7 @@ export default function ReservationDetailPage({
                       type="button"
                       className="btn btn-sm btn-danger-outline"
                       disabled={isActing}
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            'تأكيد تسجيل عدم حضور (No-Show) بعد انقضاء فترة السماح؟',
-                          )
-                        ) {
-                          void runAction(
-                            () => markReservationNoShowApi(detail.id),
-                            'تم تسجيل عدم الحضور وتحرير الطاولة.',
-                          )
-                        }
-                      }}
+                      onClick={() => setConfirmNoShow(true)}
                     >
                       تسجيل عدم حضور (No-Show)
                     </button>
@@ -470,11 +470,8 @@ export default function ReservationDetailPage({
                             <strong>{ev.titleAr}</strong>
                             <div className="field-hint">{ev.messageAr}</div>
                             <div className="field-hint">
-                              {new Date(ev.createdAt).toLocaleString('ar-SY', {
-                                dateStyle: 'short',
-                                timeStyle: 'medium',
-                              })}
-                              {ev.actorName ? ` • ${ev.actorName}` : ''}
+                              <span className="nowrap">{formatDateTime(ev.createdAt)}</span>
+                              {isStaff && ev.actorName ? ` • ${ev.actorName}` : ''}
                             </div>
                           </div>
                         </div>
@@ -492,11 +489,16 @@ export default function ReservationDetailPage({
                       {detail.linkedOrders.map((o) => (
                         <div key={o.id} className="inventory-alert-card">
                           <div>
-                            <AppLink to={`/orders/${o.id}`}>
-                              <strong>{o.orderNumber}</strong>
+                            <AppLink to={`/orders/${o.id}`} className="nowrap">
+                              <strong>{formatRef(o.orderNumber)}</strong>
                             </AppLink>
                             <div className="field-hint">
-                              الحالة: {o.orderStatus} • السداد: {o.paymentStatus}
+                              الحالة:{' '}
+                              {ORDER_STATUS_LABELS_AR[o.orderStatus as OrderLifecycleStatus] ??
+                                o.orderStatus}{' '}
+                              • السداد:{' '}
+                              {ORDER_PAYMENT_LABELS_AR[o.paymentStatus as OrderPaymentStatus] ??
+                                o.paymentStatus}
                             </div>
                           </div>
                         </div>
@@ -509,6 +511,24 @@ export default function ReservationDetailPage({
           )
         )}
       </section>
+
+      <ConfirmDialog
+        open={confirmNoShow}
+        title="تأكيد تسجيل عدم الحضور"
+        message="هل تريد تسجيل عدم حضور الضيوف بعد انقضاء فترة السماح وتحرير الطاولة المحجوزة؟"
+        confirmLabel="تسجيل عدم حضور"
+        danger
+        isSubmitting={isActing}
+        onConfirm={() => {
+          if (!detail) return
+          setConfirmNoShow(false)
+          void runAction(
+            () => markReservationNoShowApi(detail.id),
+            'تم تسجيل عدم الحضور وتحرير الطاولة.',
+          ).then(() => toast.info('تم تسجيل عدم الحضور وتحرير الطاولة.'))
+        }}
+        onCancel={() => setConfirmNoShow(false)}
+      />
     </div>
   )
 }

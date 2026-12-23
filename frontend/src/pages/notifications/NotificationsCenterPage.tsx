@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Bell, BellOff } from 'lucide-react'
+import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../context/useAuth'
 import { useDomainRealtime } from '../../hooks/useDomainRealtime'
+import {
+  refreshUnreadCount,
+  setUnreadCount,
+  useUnreadCount,
+} from '../../hooks/useUnreadCount'
+import { formatDateTime as fmtDateTime, formatNumber } from '../../utils/format'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import { notificationsApi } from '../../services/phase8Service'
@@ -16,14 +24,27 @@ import {
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '—'
-  return new Date(iso).toLocaleString('ar-SY', {
-    dateStyle: 'short',
-    timeStyle: 'short',
+  return fmtDateTime(iso)
+}
+
+/** إزالة التكرار حسب المعرّف مع الحفاظ على الترتيب. */
+function dedupeById(res: PaginatedNotifications): PaginatedNotifications {
+  const seen = new Set<string>()
+  const items = res.items.filter((i) => {
+    if (seen.has(i.id)) return false
+    seen.add(i.id)
+    return true
   })
+  return { ...res, items }
 }
 
 export default function NotificationsCenterPage() {
   const { user } = useAuth()
+  const toast = useToast()
+  const unreadCount = useUnreadCount(Boolean(user))
+  const [markingId, setMarkingId] = useState<string | null>(null)
+  const [markingAll, setMarkingAll] = useState(false)
+  const [savingPrefs, setSavingPrefs] = useState(false)
   const isManager = user?.role === 'manager' || user?.role === 'owner'
 
   const [tab, setTab] = useState<'inbox' | 'preferences' | 'dispatch'>('inbox')
@@ -42,7 +63,6 @@ export default function NotificationsCenterPage() {
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<string | null>(null)
 
   // نموذج الإرسال اليدوي للمدير/المالك
   const [dispatchRoles, setDispatchRoles] = useState<UserRole[]>([
@@ -74,11 +94,14 @@ export default function NotificationsCenterPage() {
         page,
         pageSize: 15,
       })
-      setData(res)
+      const clean = dedupeById(res)
+      setData(clean)
+      setUnreadCount(clean.unreadCount)
       setSelected((prev) => {
-        if (!prev) return res.items[0] ?? null
-        return res.items.find((i) => i.id === prev.id) ?? res.items[0] ?? null
+        if (!prev) return clean.items[0] ?? null
+        return clean.items.find((i) => i.id === prev.id) ?? clean.items[0] ?? null
       })
+      void refreshUnreadCount()
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : 'تعذّر تحميل مركز الإشعارات',
@@ -101,12 +124,15 @@ export default function NotificationsCenterPage() {
       })
       .then((res) => {
         if (cancelled) return
-        setData(res)
+        const clean = dedupeById(res)
+        setData(clean)
+        setUnreadCount(clean.unreadCount)
         setError(null)
         setSelected((prev) => {
-          if (!prev) return res.items[0] ?? null
-          return res.items.find((i) => i.id === prev.id) ?? res.items[0] ?? null
+          if (!prev) return clean.items[0] ?? null
+          return clean.items.find((i) => i.id === prev.id) ?? clean.items[0] ?? null
         })
+        void refreshUnreadCount()
       })
       .catch((err) => {
         if (!cancelled) {
@@ -155,40 +181,45 @@ export default function NotificationsCenterPage() {
   })
 
   const handleMarkRead = async (item: NotificationItem) => {
-    if (item.isRead) return
+    if (item.isRead || markingId) return
+    setMarkingId(item.id)
     try {
       const updated = await notificationsApi.markAsRead(item.id)
       setSelected(updated)
       await loadInbox()
+      await refreshUnreadCount()
     } catch (err) {
-      setError(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر تمييز الإشعار كمقروء',
       )
+    } finally {
+      setMarkingId(null)
     }
   }
 
   const handleMarkAllRead = async () => {
-    setFeedback(null)
-    setError(null)
+    setMarkingAll(true)
     try {
       const res = await notificationsApi.markAllAsRead(
         typeFilter || undefined,
       )
-      setFeedback(`تم تمييز ${res.updatedCount} إشعاراً كمقروء.`)
+      toast.success(`تم تمييز ${formatNumber(res.updatedCount)} إشعار كمقروء.`)
       await loadInbox()
+      await refreshUnreadCount()
     } catch (err) {
-      setError(
+      toast.error(
         err instanceof ApiError
           ? err.message
           : 'تعذّر تمييز جميع الإشعارات كمقروءة',
       )
+    } finally {
+      setMarkingAll(false)
     }
   }
 
   const handleSavePrefs = async () => {
     if (!prefs) return
-    setFeedback(null)
-    setError(null)
+    setSavingPrefs(true)
     try {
       const updated = await notificationsApi.updatePreferences({
         notificationsEnabled: prefs.notificationsEnabled,
@@ -197,11 +228,13 @@ export default function NotificationsCenterPage() {
         minPriority: prefs.minPriority,
       })
       setPrefs(updated)
-      setFeedback('تم حفظ تفضيلات الإشعارات بنجاح.')
+      toast.success('تم حفظ تفضيلات الإشعارات بنجاح.')
     } catch (err) {
-      setError(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر حفظ تفضيلات الإشعارات',
       )
+    } finally {
+      setSavingPrefs(false)
     }
   }
 
@@ -225,12 +258,10 @@ export default function NotificationsCenterPage() {
   const handleManualDispatch = async (e: React.FormEvent) => {
     e.preventDefault()
     if (dispatchRoles.length === 0) {
-      setError('يرجى اختيار دور واحد على الأقل لإرسال الإشعار.')
+      toast.warning('يرجى اختيار دور واحد على الأقل لإرسال الإشعار.')
       return
     }
     setDispatching(true)
-    setError(null)
-    setFeedback(null)
     try {
       const res = await notificationsApi.dispatchManual({
         roles: dispatchRoles,
@@ -239,14 +270,14 @@ export default function NotificationsCenterPage() {
         titleAr: dispatchTitle.trim(),
         messageAr: dispatchMessage.trim(),
       })
-      setFeedback(
-        `تم إرسال الإشعار بنجاح (المستهدفون: ${res.targetedUsersCount} | المنشأ: ${res.createdCount} | المكرر: ${res.deduplicatedCount} | المكتوم: ${res.suppressedCount}).`,
+      toast.success(
+        `تم إرسال الإشعار بنجاح (المستهدفون: ${formatNumber(res.targetedUsersCount)} | المنشأ: ${formatNumber(res.createdCount)} | المكرر: ${formatNumber(res.deduplicatedCount)} | المكتوم: ${formatNumber(res.suppressedCount)}).`,
       )
       setDispatchTitle('')
       setDispatchMessage('')
       await loadInbox()
     } catch (err) {
-      setError(
+      toast.error(
         err instanceof ApiError ? err.message : 'فشل إرسال الإشعار الإداري',
       )
     } finally {
@@ -266,11 +297,11 @@ export default function NotificationsCenterPage() {
         </div>
         <div className="inline-actions">
           <span className="role-pill pill-brand">
-            غير مقروء: {data?.unreadCount ?? 0}
+            غير مقروء: <span className="num">{formatNumber(unreadCount)}</span>
           </span>
           {(data?.urgentUnreadCount ?? 0) > 0 && (
             <span className="priority-badge priority-urgent">
-              عاجل: {data?.urgentUnreadCount}
+              عاجل: <span className="num">{formatNumber(data?.urgentUnreadCount ?? 0)}</span>
             </span>
           )}
           <span className="role-pill">
@@ -286,7 +317,7 @@ export default function NotificationsCenterPage() {
           className={`phase8-tab ${tab === 'inbox' ? 'active' : ''}`}
           onClick={() => setTab('inbox')}
         >
-          صندوق الإشعارات ({data?.total ?? 0})
+          صندوق الإشعارات (<span className="num">{formatNumber(data?.total ?? 0)}</span>)
         </button>
         <button
           type="button"
@@ -307,7 +338,6 @@ export default function NotificationsCenterPage() {
       </div>
 
       {error && <div className="alert-error">{error}</div>}
-      {feedback && <div className="alert-success">{feedback}</div>}
 
       {tab === 'inbox' && (
         <>
@@ -366,9 +396,9 @@ export default function NotificationsCenterPage() {
 
               <button
                 type="button"
-                className="btn btn-secondary"
+                className={`btn btn-secondary${markingAll ? ' is-loading' : ''}`}
                 onClick={() => void handleMarkAllRead()}
-                disabled={(data?.unreadCount ?? 0) === 0}
+                disabled={unreadCount === 0 || markingAll}
               >
                 تمييز الكل كمقروء
               </button>
@@ -411,7 +441,7 @@ export default function NotificationsCenterPage() {
                     <div className="notif-meta-row">
                       <span>{item.typeLabelAr}</span>
                       <span>•</span>
-                      <span>{formatDateTime(item.createdAt)}</span>
+                      <span className="nowrap">{formatDateTime(item.createdAt)}</span>
                       <span>•</span>
                       <span>{item.isRead ? 'مقروء' : 'جديد'}</span>
                     </div>
@@ -430,7 +460,7 @@ export default function NotificationsCenterPage() {
                     السابق
                   </button>
                   <span className="muted-text">
-                    صفحة {data.page} من {data.totalPages} ({data.total} إشعار)
+                    صفحة <span className="num">{formatNumber(data.page)}</span> من <span className="num">{formatNumber(data.totalPages)}</span> (<span className="num">{formatNumber(data.total)}</span> إشعار)
                   </span>
                   <button
                     type="button"
@@ -492,7 +522,8 @@ export default function NotificationsCenterPage() {
                     {!selected.isRead && (
                       <button
                         type="button"
-                        className="btn btn-sm btn-primary"
+                        className={`btn btn-sm btn-primary${markingId === selected.id ? ' is-loading' : ''}`}
+                        disabled={markingId !== null}
                         onClick={() => void handleMarkRead(selected)}
                       >
                         تمييز كمقروء
@@ -574,9 +605,14 @@ export default function NotificationsCenterPage() {
                     key={opt.value}
                     type="button"
                     className={`phase8-tab ${muted ? 'active' : ''}`}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
                     onClick={() => toggleMutedType(opt.value)}
                   >
-                    {muted ? '🔇 ' : '🔔 '}
+                    {muted ? (
+                      <BellOff size={14} strokeWidth={1.9} aria-hidden="true" />
+                    ) : (
+                      <Bell size={14} strokeWidth={1.9} aria-hidden="true" />
+                    )}
                     {opt.labelAr}
                   </button>
                 )
@@ -612,7 +648,8 @@ export default function NotificationsCenterPage() {
           <div>
             <button
               type="button"
-              className="btn btn-primary"
+              className={`btn btn-primary${savingPrefs ? ' is-loading' : ''}`}
+              disabled={savingPrefs}
               onClick={() => void handleSavePrefs()}
             >
               حفظ التفضيلات
@@ -708,7 +745,7 @@ export default function NotificationsCenterPage() {
           <div>
             <button
               type="submit"
-              className="btn btn-primary"
+              className={`btn btn-primary${dispatching ? ' is-loading' : ''}`}
               disabled={dispatching}
             >
               {dispatching ? 'جارٍ الإرسال…' : 'إرسال الإشعار الآن'}

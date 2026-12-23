@@ -1,21 +1,40 @@
 import { useEffect, useState } from 'react'
+import {
+  AlertTriangle,
+  CalendarClock,
+  CalendarDays,
+  ChefHat,
+  Clock,
+  RefreshCw,
+  Star,
+  Wallet,
+} from 'lucide-react'
 import { ProgressGauge, ResponsiveBarChart } from '../../components/ui/Charts'
 import { StarRatingDisplay } from '../../components/ui/StarRating'
+import { useToast } from '../../components/ui/Toast'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import { analyticsApi } from '../../services/phase8Service'
 import { reviewsApi, type ReviewsSummary } from '../../services/reviewsAndRecsService'
 import { formatCurrencyAmount } from '../../types/phase7'
 import type { AnalyticsOverview } from '../../types/phase8'
+import {
+  arabicCount,
+  formatFraction,
+  formatNumber,
+  formatPercent,
+  formatQty,
+  formatRef,
+} from '../../utils/format'
 
 export default function ManagerDashboardPage() {
+  const toast = useToast()
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null)
   const [reviewsSummary, setReviewsSummary] = useState<ReviewsSummary | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
   const [loading, setLoading] = useState(true)
   const [busyReviewId, setBusyReviewId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -52,18 +71,17 @@ export default function ManagerDashboardPage() {
   }
 
   const handleFollowUp = async (reviewId: string) => {
+    if (busyReviewId) return
     setBusyReviewId(reviewId)
-    setFeedback(null)
-    setError(null)
     try {
       await reviewsApi.markFollowedUp(
         reviewId,
         'تمت متابعة الزبون ومعالجة الملاحظة من لوحة مدير المطعم',
       )
-      setFeedback('تم توثيق متابعة التقييم السلبي بنجاح.')
+      toast.success('تم توثيق متابعة التقييم السلبي بنجاح.')
       setRefreshTick((t) => t + 1)
     } catch (err) {
-      setError(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر توثيق المتابعة',
       )
     } finally {
@@ -87,23 +105,26 @@ export default function ManagerDashboardPage() {
         </div>
         <div className="inline-actions">
           <AppLink to="/kds" className="btn btn-gold">
-            شاشة المطبخ (KDS)
+            <ChefHat size={16} aria-hidden="true" />
+            شاشة المطبخ
           </AppLink>
           <AppLink
             to="/staff"
             className="btn btn-secondary"
             style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' }}
           >
-            جدولة الموظفين الذكية
+            <CalendarClock size={16} aria-hidden="true" />
+            جدولة الموظفين
           </AppLink>
           <button
             type="button"
-            className="btn btn-secondary"
+            className={`btn btn-secondary ${loading ? 'is-loading' : ''}`}
             style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' }}
             onClick={handleRefresh}
             disabled={loading}
           >
-            {loading ? 'جارٍ التحديث…' : 'تحديث'}
+            <RefreshCw size={15} aria-hidden="true" />
+            تحديث
           </button>
         </div>
       </section>
@@ -111,11 +132,6 @@ export default function ManagerDashboardPage() {
       {error && (
         <div className="alert-banner alert-error" role="alert">
           {error}
-        </div>
-      )}
-      {feedback && (
-        <div className="alert-banner alert-success" role="status">
-          {feedback}
         </div>
       )}
 
@@ -129,65 +145,107 @@ export default function ManagerDashboardPage() {
         overview && (
           <>
             <div className="kpi-grid">
-              <div className={`kpi-tile ${(kitchen?.delayedCount ?? 0) > 0 ? 'kpi-tile--danger' : 'kpi-tile--success'}`}>
+              <div className="kpi-card">
+                <span
+                  className={`kpi-icon ${(kitchen?.delayedCount ?? 0) > 0 ? 'kpi-icon--danger' : 'kpi-icon--success'}`}
+                >
+                  <ChefHat size={19} aria-hidden="true" />
+                </span>
                 <span className="kpi-label">الطلبات النشطة في المطبخ</span>
-                <span className="kpi-value">{kitchen?.activeOrdersCount ?? 0}</span>
+                <span className="kpi-value">{formatNumber(kitchen?.activeOrdersCount ?? 0)}</span>
                 <span className="kpi-sub">
-                  قيد التحضير: {kitchen?.preparingCount ?? 0} • متأخرة: {kitchen?.delayedCount ?? 0}
+                  قيد التحضير: {formatNumber(kitchen?.preparingCount ?? 0)} • متأخرة:{' '}
+                  {formatNumber(kitchen?.delayedCount ?? 0)}
                 </span>
               </div>
 
-              <div className="kpi-tile">
+              <div className="kpi-card">
+                <span className="kpi-icon">
+                  <Clock size={19} aria-hidden="true" />
+                </span>
                 <span className="kpi-label">متوسط زمن التحضير الفعلي</span>
                 <span className="kpi-value">
-                  {kitchen ? `${kitchen.avgActualPrepMinutes} دقيقة` : '—'}
+                  {kitchen ? `${formatNumber(kitchen.avgActualPrepMinutes)} دقيقة` : '—'}
                 </span>
                 <span className="kpi-sub">
-                  التزام SLA: {kitchen?.onTimeRatePct ?? 100}%
+                  الالتزام بالموعد: {formatPercent(kitchen?.onTimeRatePct ?? 100, 0)}
                 </span>
               </div>
 
-              <div className="kpi-tile kpi-tile--gold">
+              <div className="kpi-card">
+                <span className="kpi-icon kpi-icon--gold">
+                  <CalendarDays size={19} aria-hidden="true" />
+                </span>
                 <span className="kpi-label">الحجوزات وقائمة الانتظار</span>
                 <span className="kpi-value">
-                  {overview.reservations.summary.totalReservations} حجز
+                  {arabicCount(overview.reservations.summary.totalReservations, {
+                    one: 'حجز',
+                    two: 'حجزان',
+                    few: 'حجوزات',
+                    many: 'حجزاً',
+                  })}
                 </span>
                 <span className="kpi-sub">
-                  بالانتظار: {overview.reservations.waitlist.waitingCount} • إشغال الطاولات: {overview.reservations.summary.tableUtilizationPct}%
+                  بالانتظار: {formatNumber(overview.reservations.waitlist.waitingCount)} • إشغال الطاولات:{' '}
+                  {formatPercent(overview.reservations.summary.tableUtilizationPct, 0)}
                 </span>
               </div>
 
-              <div className={`kpi-tile ${overview.inventory.summary.outOfStockCount + overview.inventory.summary.criticalStockCount > 0 ? 'kpi-tile--danger' : 'kpi-tile--warning'}`}>
-                <span className="kpi-label">حالة المخزون والمواد الحرجة</span>
+              <div className="kpi-card">
+                <span
+                  className={`kpi-icon ${overview.inventory.summary.outOfStockCount + overview.inventory.summary.criticalStockCount > 0 ? 'kpi-icon--danger' : 'kpi-icon--warning'}`}
+                >
+                  <AlertTriangle size={19} aria-hidden="true" />
+                </span>
+                <span className="kpi-label">تنبيهات المخزون</span>
                 <span className="kpi-value">
-                  {overview.inventory.summary.lowStockCount +
-                    overview.inventory.summary.criticalStockCount +
-                    overview.inventory.summary.outOfStockCount}
+                  {formatNumber(
+                    overview.inventory.summary.lowStockCount +
+                      overview.inventory.summary.criticalStockCount +
+                      overview.inventory.summary.outOfStockCount,
+                  )}
                 </span>
                 <span className="kpi-sub">
-                  نافد: {overview.inventory.summary.outOfStockCount} • حرج: {overview.inventory.summary.criticalStockCount}
+                  نافد: {formatNumber(overview.inventory.summary.outOfStockCount)} • حرج:{' '}
+                  {formatNumber(overview.inventory.summary.criticalStockCount)}
                 </span>
               </div>
 
-              <div className="kpi-tile">
+              <div className="kpi-card">
+                <span className="kpi-icon kpi-icon--info">
+                  <Wallet size={19} aria-hidden="true" />
+                </span>
                 <span className="kpi-label">مبيعات الفترة</span>
                 <span className="kpi-value">
                   {formatCurrencyAmount(overview.sales.totals.grossOrderSales, cur)}
                 </span>
                 <span className="kpi-sub">
-                  {overview.sales.totals.nonCancelledOrdersCount} طلب غير ملغى
+                  {arabicCount(overview.sales.totals.nonCancelledOrdersCount, {
+                    one: 'طلب فعّال',
+                    two: 'طلبان فعّالان',
+                    few: 'طلبات فعّالة',
+                    many: 'طلباً فعّالاً',
+                  })}
                 </span>
               </div>
 
-              <div className={`kpi-tile ${(reviewsSummary?.pendingFollowupsCount ?? 0) > 0 ? 'kpi-tile--warning' : 'kpi-tile--success'}`}>
-                <span className="kpi-label">تقييمات الزبائن ومتابعة الشكاوى</span>
+              <div className="kpi-card">
+                <span
+                  className={`kpi-icon ${(reviewsSummary?.pendingFollowupsCount ?? 0) > 0 ? 'kpi-icon--warning' : 'kpi-icon--success'}`}
+                >
+                  <Star size={19} aria-hidden="true" />
+                </span>
+                <span className="kpi-label">تقييمات الزبائن</span>
                 <span className="kpi-value">
                   {reviewsSummary && reviewsSummary.totalReviews > 0
-                    ? `${reviewsSummary.avgOverallRating.toFixed(1)} ★`
+                    ? formatNumber(reviewsSummary.avgOverallRating, {
+                        minFractionDigits: 1,
+                        maxFractionDigits: 1,
+                      })
                     : 'لا تقييمات'}
                 </span>
                 <span className="kpi-sub">
-                  تقييمات سلبية بانتظار المتابعة: {reviewsSummary?.pendingFollowupsCount ?? 0}
+                  بانتظار المتابعة: {formatNumber(reviewsSummary?.pendingFollowupsCount ?? 0)}
                 </span>
               </div>
             </div>
@@ -208,7 +266,7 @@ export default function ManagerDashboardPage() {
                       tone={kitchen.onTimeRatePct >= 85 ? 'success' : 'warning'}
                     />
                     <ProgressGauge
-                      label={`حمل المطبخ الحالي (${kitchen.activeOrdersCount}/${kitchen.capacityLimit})`}
+                      label={`حمل المطبخ الحالي (${formatFraction(kitchen.activeOrdersCount, kitchen.capacityLimit)})`}
                       percent={kitchen.utilizationPct}
                       tone={kitchen.utilizationPct >= 80 ? 'danger' : 'brand'}
                     />
@@ -245,7 +303,7 @@ export default function ManagerDashboardPage() {
                       <div key={rev.id} className="inventory-alert-card severity-critical">
                         <div style={{ flex: 1 }}>
                           <div className="inline-actions" style={{ marginBottom: '0.25rem' }}>
-                            <strong>طلب {rev.orderNumber}</strong>
+                            <strong>طلب {formatRef(rev.orderNumber)}</strong>
                             <span className="muted-text">• {rev.customerName}</span>
                             <StarRatingDisplay rating={rev.overallRating} />
                             <span className="badge badge-danger">
@@ -263,11 +321,11 @@ export default function ManagerDashboardPage() {
                         ) : (
                           <button
                             type="button"
-                            className="btn btn-sm btn-primary"
-                            disabled={busyReviewId === rev.id}
+                            className={`btn btn-sm btn-primary ${busyReviewId === rev.id ? 'is-loading' : ''}`}
+                            disabled={busyReviewId !== null}
                             onClick={() => void handleFollowUp(rev.id)}
                           >
-                            {busyReviewId === rev.id ? 'جارٍ الحفظ…' : 'توثيق المتابعة'}
+                            توثيق المتابعة
                           </button>
                         )}
                       </div>
@@ -296,7 +354,8 @@ export default function ManagerDashboardPage() {
                         <div>
                           <strong>{item.nameAr}</strong>
                           <div className="field-hint">
-                            المتاح: {item.availableQty} {item.unit} (الحد الأدنى: {item.minThreshold})
+                            المتاح: {formatQty(item.availableQty, item.unit)} (الحد الأدنى:{' '}
+                            {formatQty(item.minThreshold, item.unit)})
                           </div>
                         </div>
                         <span className={`status-badge status-${item.stockStatus}`}>

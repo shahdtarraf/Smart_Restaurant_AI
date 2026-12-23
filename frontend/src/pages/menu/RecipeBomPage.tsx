@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { formatMoney, formatQty } from '../../utils/format'
 import MenuAdminSubnav from '../../components/MenuAdminSubnav'
 import { useAuth } from '../../context/useAuth'
 import AppLink from '../../router/AppLink'
@@ -305,8 +306,7 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
                         <strong>
                           {bomAvailability.limitingIngredient.nameAr}
                         </strong>{' '}
-                        (متاح {bomAvailability.limitingIngredient.availableQty}{' '}
-                        {bomAvailability.limitingIngredient.unit} / يلزم{' '}
+                        (متاح {formatQty(bomAvailability.limitingIngredient.availableQty, bomAvailability.limitingIngredient.unit)} / يلزم{' '}
                         {bomAvailability.limitingIngredient.requiredPerPortion}{' '}
                         {bomAvailability.limitingIngredient.unit} للحصة)
                       </span>
@@ -332,7 +332,7 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
                     <div className="kpi-card">
                       <span className="kpi-label">سعر البيع المعتمد</span>
                       <span className="kpi-value">
-                        {recipe.sellingPrice.toFixed(2)} ر.س
+                        {formatMoney(recipe.sellingPrice)}
                       </span>
                     </div>
 
@@ -341,7 +341,7 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
                         التكلفة التقديرية للتحضير
                       </span>
                       <span className="kpi-value">
-                        {recipe.totalEstimatedCost.toFixed(2)} ر.س
+                        {formatMoney(recipe.totalEstimatedCost)}
                       </span>
                       <span className="kpi-sub">
                         {recipe.costCompleteness === 'complete'
@@ -357,7 +357,7 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
                       <span className="kpi-label">الربح الإجمالي التقديري</span>
                       <span className="kpi-value">
                         {recipe.estimatedGrossProfit !== null
-                          ? `${recipe.estimatedGrossProfit.toFixed(2)} ر.س`
+                          ? `${formatMoney(recipe.estimatedGrossProfit)}`
                           : '—'}
                       </span>
                     </div>
@@ -426,7 +426,7 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
                         {availableToAdd.map((ing) => (
                           <option key={ing.id} value={ing.id}>
                             {ing.nameAr} ({ing.unitLabelAr} —{' '}
-                            {ing.unitCost.toFixed(2)} ر.س)
+                            {formatMoney(ing.unitCost)})
                           </option>
                         ))}
                       </select>
@@ -620,15 +620,14 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
                               <td>
                                 {unavailInfo ? (
                                   <span className="status-badge status-out_of_stock">
-                                    غير كافٍ ({unavailInfo.availableQty}{' '}
-                                    {unavailInfo.unit})
+                                    غير كافٍ ({formatQty(unavailInfo.availableQty, unavailInfo.unit)})
                                   </span>
                                 ) : lowInfo ? (
                                   <span
                                     className={`status-badge status-${lowInfo.stockStatus}`}
                                   >
                                     {STOCK_STATUS_LABELS_AR[lowInfo.stockStatus]}{' '}
-                                    ({lowInfo.availableQty} {lowInfo.unit})
+                                    ({formatQty(lowInfo.availableQty, lowInfo.unit)})
                                   </span>
                                 ) : (
                                   <span className="status-badge status-normal">
@@ -641,12 +640,12 @@ export default function RecipeBomPage({ menuItemId }: { menuItemId: string }) {
                                   <>
                                     <td>
                                       {comp.hasConfiguredCost
-                                        ? `${comp.unitCost.toFixed(2)} ر.س`
+                                        ? `${formatMoney(comp.unitCost)}`
                                         : '0.00 (غير محدد)'}
                                     </td>
                                     <td>
                                       <strong>
-                                        {comp.lineCost.toFixed(2)} ر.س
+                                        {formatMoney(comp.lineCost)}
                                       </strong>
                                     </td>
                                   </>

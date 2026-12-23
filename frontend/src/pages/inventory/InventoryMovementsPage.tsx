@@ -15,6 +15,7 @@ import {
   OPERATIONAL_SUBTYPE_LABELS_AR,
   type OperationalMovementSubtype,
 } from '../../types/inventory'
+import { formatDateTime, formatMoney, formatQty } from '../../utils/format'
 
 type LedgerViewMode = 'movements' | 'historical'
 
@@ -320,10 +321,7 @@ export default function InventoryMovementsPage() {
                     {movements.map((mov) => (
                       <tr key={mov.id}>
                         <td>
-                          {new Date(mov.createdAt).toLocaleString('ar-SY', {
-                            dateStyle: 'short',
-                            timeStyle: 'medium',
-                          })}
+                          {formatDateTime(mov.createdAt)}
                         </td>
                         <td>
                           <strong>{mov.ingredientNameAr}</strong>
@@ -355,13 +353,11 @@ export default function InventoryMovementsPage() {
                         </td>
                         <td>
                           {mov.totalMovementCost !== null
-                            ? `${mov.totalMovementCost.toLocaleString('ar-SY', {
-                                minimumFractionDigits: 2,
-                              })} ل.س`
+                            ? formatMoney(mov.totalMovementCost)
                             : '—'}
                           {mov.unitCostSnapshot !== null && (
-                            <div className="field-hint">
-                              ({mov.unitCostSnapshot} ل.س/{mov.unit})
+                            <div className="field-hint nowrap">
+                              ({formatMoney(mov.unitCostSnapshot)}/{mov.unit})
                             </div>
                           )}
                         </td>
@@ -456,15 +452,10 @@ export default function InventoryMovementsPage() {
                     <div className="kpi-card">
                       <span className="kpi-label">نقطة الاستعلام الزمنية</span>
                       <span
-                        className="kpi-value"
+                        className="kpi-value nowrap"
                         style={{ fontSize: '1.15rem' }}
                       >
-                        {new Date(
-                          historicalData.asOfTimestamp,
-                        ).toLocaleString('ar-SY', {
-                          dateStyle: 'medium',
-                          timeStyle: 'short',
-                        })}
+                        {formatDateTime(historicalData.asOfTimestamp)}
                       </span>
                     </div>
                     <div className="kpi-card">
@@ -475,11 +466,7 @@ export default function InventoryMovementsPage() {
                         className="kpi-value"
                         style={{ fontSize: '1.3rem' }}
                       >
-                        {historicalData.totalOnHandValuation.toLocaleString(
-                          'ar-SY',
-                          { minimumFractionDigits: 2 },
-                        )}{' '}
-                        ل.س
+                        {formatMoney(historicalData.totalOnHandValuation)}
                       </span>
                     </div>
                     <div className="kpi-card">
@@ -488,11 +475,7 @@ export default function InventoryMovementsPage() {
                         className="kpi-value"
                         style={{ fontSize: '1.3rem' }}
                       >
-                        {historicalData.totalAvailableValuation.toLocaleString(
-                          'ar-SY',
-                          { minimumFractionDigits: 2 },
-                        )}{' '}
-                        ل.س
+                        {formatMoney(historicalData.totalAvailableValuation)}
                       </span>
                     </div>
                   </div>
@@ -516,24 +499,22 @@ export default function InventoryMovementsPage() {
                             <td>
                               <strong>{row.nameAr}</strong> ({row.code})
                             </td>
-                            <td>
+                            <td className="nowrap">
                               <strong>
-                                {row.onHandQtyAtTimestamp} {row.unit}
+                                {formatQty(row.onHandQtyAtTimestamp, row.unit)}
                               </strong>
                             </td>
-                            <td>
-                              {row.reservedQtyAtTimestamp} {row.unit}
+                            <td className="nowrap">
+                              {formatQty(row.reservedQtyAtTimestamp, row.unit)}
                             </td>
-                            <td>
-                              {row.availableQtyAtTimestamp} {row.unit}
+                            <td className="nowrap">
+                              {formatQty(row.availableQtyAtTimestamp, row.unit)}
                             </td>
-                            <td>{row.unitCostSnapshot} ل.س</td>
-                            <td>
-                              {row.valuationAtTimestamp.toLocaleString(
-                                'ar-SY',
-                                { minimumFractionDigits: 2 },
-                              )}{' '}
-                              ل.س
+                            <td className="nowrap">
+                              {formatMoney(row.unitCostSnapshot)}
+                            </td>
+                            <td className="nowrap">
+                              {formatMoney(row.valuationAtTimestamp)}
                             </td>
                             <td>
                               <span className="field-hint">

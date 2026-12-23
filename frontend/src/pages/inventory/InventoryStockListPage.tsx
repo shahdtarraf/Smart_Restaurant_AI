@@ -16,6 +16,7 @@ import {
   STOCK_STATUS_LABELS_AR,
   type StockLevelStatus,
 } from '../../types/inventory'
+import { formatDateTime, formatMoney, formatQty } from '../../utils/format'
 
 export default function InventoryStockListPage() {
   const { user } = useAuth()
@@ -486,18 +487,18 @@ export default function InventoryStockListPage() {
                       </div>
                     </td>
                     <td>
-                      {item.onHandQty} {item.unit}
+                      {formatQty(item.onHandQty, item.unit)}
                     </td>
                     <td>
-                      {item.reservedQty} {item.unit}
+                      {formatQty(item.reservedQty, item.unit)}
                     </td>
                     <td>
                       <strong>
-                        {item.availableQty} {item.unit}
+                        {formatQty(item.availableQty, item.unit)}
                       </strong>
                     </td>
                     <td>
-                      {item.minThreshold} / {item.criticalThreshold} {item.unit}
+                      {item.minThreshold} / {formatQty(item.criticalThreshold, item.unit)}
                     </td>
                     <td>
                       <span className={`status-badge status-${item.stockStatus}`}>
@@ -513,16 +514,13 @@ export default function InventoryStockListPage() {
                       </span>
                     </td>
                     {!isKitchen && (
-                      <td>
+                      <td className="nowrap">
                         {item.totalValuation !== null
-                          ? `${item.totalValuation.toLocaleString('ar-SY', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2,
-                            })} ل.س`
+                          ? formatMoney(item.totalValuation)
                           : '—'}
                         {item.unitCost !== null && (
-                          <div className="field-hint">
-                            {item.unitCost} ل.س / {item.unit}
+                          <div className="field-hint nowrap">
+                            {formatMoney(item.unitCost)} / {item.unit}
                           </div>
                         )}
                       </td>
@@ -653,8 +651,7 @@ export default function InventoryStockListPage() {
                           <strong>{dep.nameAr}</strong> ({dep.sku})
                         </td>
                         <td>
-                          {dep.effectiveQuantityPerPortion}{' '}
-                          {selectedDetail.stock.unit}
+                          {formatQty(dep.effectiveQuantityPerPortion, selectedDetail.stock.unit)}
                         </td>
                         <td>{dep.isOptional ? 'اختياري' : 'أساسي'}</td>
                         <td>
@@ -698,10 +695,7 @@ export default function InventoryStockListPage() {
                       {selectedDetail.recentMovements.slice(0, 8).map((m) => (
                         <tr key={m.id}>
                           <td>
-                            {new Date(m.createdAt).toLocaleString('ar-SY', {
-                              dateStyle: 'short',
-                              timeStyle: 'short',
-                            })}
+                            {formatDateTime(m.createdAt)}
                           </td>
                           <td>{m.operationalSubtypeLabelAr}</td>
                           <td>
@@ -719,7 +713,7 @@ export default function InventoryStockListPage() {
                             </span>
                           </td>
                           <td>
-                            {m.onHandAfter} {m.unit}
+                            {formatQty(m.onHandAfter, m.unit)}
                           </td>
                           <td>{m.reason}</td>
                         </tr>

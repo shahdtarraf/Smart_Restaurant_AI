@@ -1,4 +1,6 @@
+import { formatTime } from '../../utils/format'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Sparkles } from 'lucide-react'
 import { ProgressGauge } from '../../components/ui/Charts'
 import { ApiError } from '../../services/api'
 import { staffApi } from '../../services/phase8Service'
@@ -469,9 +471,11 @@ export default function StaffSchedulingPage() {
         <button
           type="button"
           className={`phase8-tab ${tab === 'ai_proposal' ? 'active' : ''}`}
+          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
           onClick={() => setTab('ai_proposal')}
         >
-          ★ الجدولة الذكية (AI + الذروة)
+          <Sparkles size={15} strokeWidth={1.9} aria-hidden="true" />
+          الجدولة الذكية (AI + الذروة)
         </button>
         <button
           type="button"
@@ -721,15 +725,9 @@ export default function StaffSchedulingPage() {
                       >
                         <strong>{sh.employeeName}</strong>
                         <div className="muted-text">
-                          {new Date(sh.startAt).toLocaleTimeString('en-GB', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}{' '}
+                          <span className="num">{formatTime(sh.startAt)}</span>{' '}
                           –{' '}
-                          {new Date(sh.endAt).toLocaleTimeString('en-GB', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}{' '}
+                          <span className="num">{formatTime(sh.endAt)}</span>{' '}
                           ({sh.durationHours} س)
                         </div>
                         <div className="muted-text">

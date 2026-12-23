@@ -12,12 +12,10 @@ import {
   SUGGESTION_STATUS_LABELS_AR,
   type SupplierDetail,
 } from '../../types/inventory'
+import { formatDate, formatDateTime, formatMoney, formatQty } from '../../utils/format'
 
 function formatCurrency(val: number): string {
-  return `${val.toLocaleString('ar-SY', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ل.س`
+  return formatMoney(val)
 }
 
 export default function SupplierDetailPage({
@@ -179,9 +177,7 @@ export default function SupplierDetailPage({
                   <span className="kpi-sub">
                     آخر توريد:{' '}
                     {detail.summary.lastDeliveryAt
-                      ? new Date(detail.summary.lastDeliveryAt).toLocaleDateString(
-                          'ar-SY',
-                        )
+                      ? formatDate(detail.summary.lastDeliveryAt)
                       : 'لا يوجد'}
                   </span>
                 </div>
@@ -223,7 +219,7 @@ export default function SupplierDetailPage({
                         <span className="field-hint">({ing.code})</span>
                       </td>
                       <td>
-                        {ing.availableQty} {ing.unit}
+                        {formatQty(ing.availableQty, ing.unit)}
                       </td>
                       <td>{formatCurrency(ing.unitCost)}</td>
                       <td>
@@ -280,17 +276,14 @@ export default function SupplierDetailPage({
                     {detail.recentDeliveries.map((rx) => (
                       <tr key={rx.id}>
                         <td>
-                          {new Date(rx.createdAt).toLocaleString('ar-SY', {
-                            dateStyle: 'short',
-                            timeStyle: 'short',
-                          })}
+                          {formatDateTime(rx.createdAt)}
                         </td>
                         <td>
                           <strong>{rx.ingredientNameAr}</strong>
                         </td>
                         <td>
                           <span className="delta-positive">
-                            +{rx.quantityDelta} {rx.unit}
+                            +{formatQty(rx.quantityDelta, rx.unit)}
                           </span>
                         </td>
                         <td>
@@ -334,7 +327,7 @@ export default function SupplierDetailPage({
                           <strong>{sug.ingredientNameAr}</strong>
                         </td>
                         <td>
-                          {sug.suggestedQty} {sug.unit}
+                          {formatQty(sug.suggestedQty, sug.unit)}
                         </td>
                         <td>{formatCurrency(sug.estimatedCost)}</td>
                         <td>

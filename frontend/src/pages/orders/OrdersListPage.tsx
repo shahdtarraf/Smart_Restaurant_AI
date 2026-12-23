@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useToast } from '../../components/ui/Toast'
+import {
+  arabicCount,
+  formatDateTime,
+  formatMoney,
+  formatRef,
+} from '../../utils/format'
+import { TableLabel, minutesLabel, unitsLabel } from './orderDisplay'
 import OrdersSubnav from '../../components/OrdersSubnav'
 import { useAuth } from '../../context/useAuth'
 import { useOrdersRealtime } from '../../hooks/useOrdersRealtime'
@@ -20,13 +28,6 @@ import {
   type OrderType,
   SLA_STATUS_LABELS_AR,
 } from '../../types/orders'
-
-function formatMoney(val: number): string {
-  return `${val.toLocaleString('ar-SY', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ل.س`
-}
 
 export default function OrdersListPage() {
   const { user } = useAuth()
@@ -61,7 +62,8 @@ export default function OrdersListPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const toast = useToast()
+  const inFlightRef = useRef(false)
 
   const triggerRefresh = useCallback(() => {
     setRefreshTick((t) => t + 1)
@@ -118,9 +120,9 @@ export default function OrdersListPage() {
     orderId: string,
     action: 'confirm' | 'serve' | 'complete',
   ) => {
+    if (inFlightRef.current) return
+    inFlightRef.current = true
     setBusyOrderId(orderId)
-    setErrorMsg(null)
-    setSuccessMsg(null)
     try {
       const updated =
         action === 'confirm'
@@ -128,15 +130,16 @@ export default function OrdersListPage() {
           : action === 'serve'
             ? await serveOrderApi(orderId)
             : await completeOrderApi(orderId)
-      setSuccessMsg(
+      toast.success(
         `تم تحديث حالة الطلب ${updated.orderNumber} إلى "${updated.orderStatusLabelAr}".`,
       )
       triggerRefresh()
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر تنفيذ الإجراء على الطلب',
       )
     } finally {
+      inFlightRef.current = false
       setBusyOrderId(null)
     }
   }
@@ -150,7 +153,9 @@ export default function OrdersListPage() {
           <div>
             <h1>{isCustomer ? 'طلباتي ومتابعة التحضير' : 'إدارة طلبات المطعم'}</h1>
             <p className="muted-text" style={{ marginBottom: 0 }}>
-              إجمالي الطلبات المطابقة: {total} • متابعة فورية لدورة حياة الطلبات وحالة حجز وخصم المخزون.
+              {isCustomer
+                ? `${arabicCount(total, { one: 'طلب', two: 'طلبان', few: 'طلبات', many: 'طلباً' })} • تابع حالة طلباتك لحظة بلحظة.`
+                : `${arabicCount(total, { one: 'طلب مطابق', two: 'طلبان مطابقان', few: 'طلبات مطابقة', many: 'طلباً مطابقاً' })} • متابعة فورية لدورة حياة الطلبات وحالة حجز وخصم المخزون.`}
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -171,7 +176,8 @@ export default function OrdersListPage() {
             )}
             <button
               type="button"
-              className="btn btn-sm btn-outline"
+              className={`btn btn-sm btn-outline ${isLoading ? 'is-loading' : ''}`}
+              disabled={isLoading}
               onClick={triggerRefresh}
             >
               تحديث
@@ -182,11 +188,6 @@ export default function OrdersListPage() {
         {errorMsg && (
           <div className="alert-banner alert-error" role="alert">
             {errorMsg}
-          </div>
-        )}
-        {successMsg && (
-          <div className="alert-banner alert-success" role="status">
-            {successMsg}
           </div>
         )}
 
@@ -272,8 +273,8 @@ export default function OrdersListPage() {
                   <th>الأصناف</th>
                   {!isKitchen && <th>الإجمالي</th>}
                   <th>حالة الطلب</th>
-                  <th>المخزون</th>
-                  <th>الوقت / SLA</th>
+                  {!isCustomer && <th>المخزون</th>}
+                  <th>{isCustomer ? 'الوقت' : 'الوقت / SLA'}</th>
                   <th>الإجراءات</th>
                 </tr>
               </thead>
@@ -282,28 +283,27 @@ export default function OrdersListPage() {
                   <tr key={ord.id}>
                     <td>
                       <AppLink to={`/orders/${ord.id}`}>
-                        <strong>{ord.orderNumber}</strong>
+                        <strong className="nowrap">{formatRef(ord.orderNumber)}</strong>
                       </AppLink>
-                      <div className="field-hint">
-                        {new Date(ord.placedAt).toLocaleString('ar-SY', {
-                          dateStyle: 'short',
-                          timeStyle: 'short',
-                        })}
+                      <div className="field-hint nowrap">
+                        {formatDateTime(ord.placedAt)}
                       </div>
                     </td>
                     <td>
                       {ord.orderTypeLabelAr}
                       {ord.tableLabel && (
-                        <div className="field-hint">{ord.tableLabel}</div>
+                        <div className="field-hint">
+                          <TableLabel label={ord.tableLabel} />
+                        </div>
                       )}
                     </td>
                     {!isKitchen && <td>{ord.customerName ?? 'زبون مباشر'}</td>}
                     <td>
-                      {ord.totalUnitsCount} وحدة ({ord.itemsCount} صنف)
+                      {unitsLabel(ord.totalUnitsCount, ord.itemsCount)}
                     </td>
                     {!isKitchen && (
                       <td>
-                        <strong>{formatMoney(ord.totalAmount)}</strong>
+                        <strong className="nowrap">{formatMoney(ord.totalAmount)}</strong>
                       </td>
                     )}
                     <td>
@@ -313,18 +313,26 @@ export default function OrdersListPage() {
                         {ord.orderStatusLabelAr}
                       </span>
                     </td>
+                    {!isCustomer && (
+                      <td>
+                        <span className="field-hint">
+                          {INVENTORY_COMMITMENT_LABELS_AR[ord.inventoryState]}
+                        </span>
+                      </td>
+                    )}
                     <td>
-                      <span className="field-hint">
-                        {INVENTORY_COMMITMENT_LABELS_AR[ord.inventoryState]}
-                      </span>
-                    </td>
-                    <td>
-                      <span
-                        className={`order-status-pill sla-pill-${ord.slaStatus}`}
-                      >
-                        {SLA_STATUS_LABELS_AR[ord.slaStatus]} ({ord.elapsedMinutes}{' '}
-                        د)
-                      </span>
+                      {isCustomer ? (
+                        <span className="field-hint">
+                          {minutesLabel(ord.elapsedMinutes)}
+                        </span>
+                      ) : (
+                        <span
+                          className={`order-status-pill sla-pill-${ord.slaStatus}`}
+                        >
+                          {SLA_STATUS_LABELS_AR[ord.slaStatus]} •{' '}
+                          {minutesLabel(ord.elapsedMinutes)}
+                        </span>
+                      )}
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
@@ -337,8 +345,8 @@ export default function OrdersListPage() {
                         {canConfirm && ord.orderStatus === 'pending' && (
                           <button
                             type="button"
-                            className="btn btn-sm btn-primary"
-                            disabled={busyOrderId === ord.id}
+                            className={`btn btn-sm btn-primary ${busyOrderId === ord.id ? 'is-loading' : ''}`}
+                            disabled={busyOrderId !== null}
                             onClick={() => void runQuickAction(ord.id, 'confirm')}
                           >
                             تأكيد
@@ -347,8 +355,8 @@ export default function OrdersListPage() {
                         {canServe && ord.orderStatus === 'ready' && (
                           <button
                             type="button"
-                            className="btn btn-sm btn-primary"
-                            disabled={busyOrderId === ord.id}
+                            className={`btn btn-sm btn-primary ${busyOrderId === ord.id ? 'is-loading' : ''}`}
+                            disabled={busyOrderId !== null}
                             onClick={() => void runQuickAction(ord.id, 'serve')}
                           >
                             تسليم
@@ -360,8 +368,8 @@ export default function OrdersListPage() {
                               ord.orderType === 'takeaway')) && (
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline"
-                              disabled={busyOrderId === ord.id}
+                              className={`btn btn-sm btn-outline ${busyOrderId === ord.id ? 'is-loading' : ''}`}
+                              disabled={busyOrderId !== null}
                               onClick={() =>
                                 void runQuickAction(ord.id, 'complete')
                               }
@@ -380,7 +388,7 @@ export default function OrdersListPage() {
 
         <div className="pagination-bar">
           <span>
-            صفحة {page} من {totalPages} (إجمالي {total} طلب)
+            صفحة <span className="num">{page}</span> من <span className="num">{totalPages}</span> ({arabicCount(total, { one: 'طلب', two: 'طلبان', few: 'طلبات', many: 'طلباً' })})
           </span>
           <div style={{ display: 'flex', gap: '0.4rem' }}>
             <button

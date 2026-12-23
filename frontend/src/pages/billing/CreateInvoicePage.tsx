@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import BillingSubnav from '../../components/BillingSubnav'
+import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../context/useAuth'
 import AppLink from '../../router/AppLink'
 import { navigateTo } from '../../router/navigation'
@@ -9,11 +10,13 @@ import {
   fetchBillingSettingsApi,
   fetchEligibleOrdersForInvoiceApi,
 } from '../../services/phase7Service'
+import { ORDER_STATUS_LABELS_AR, type OrderLifecycleStatus } from '../../types/orders'
 import {
   formatCurrencyAmount,
   type BillingSettings,
   type EligibleOrderForInvoice,
 } from '../../types/phase7'
+import { formatDateTime, formatPercent, formatRef } from '../../utils/format'
 
 function makeInvKey(): string {
   return `inv_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
@@ -21,6 +24,7 @@ function makeInvKey(): string {
 
 export default function CreateInvoicePage() {
   const { user } = useAuth()
+  const toast = useToast()
   const isManager = user?.role === 'manager' || user?.role === 'owner'
   const urlOrderId = new URLSearchParams(window.location.search).get('orderId') || ''
 
@@ -90,9 +94,10 @@ export default function CreateInvoicePage() {
         notes: notes.trim() || null,
         idempotencyKey: idempotencyKeyRef.current,
       })
+      toast.success(`تم إصدار الفاتورة ${created.invoiceNumber} بنجاح`)
       navigateTo(`/billing/${created.id}`)
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر إصدار الفاتورة',
       )
       idempotencyKeyRef.current = makeInvKey()
@@ -122,14 +127,20 @@ export default function CreateInvoicePage() {
 
         {settings && (
           <div className="wait-estimate-box" style={{ marginBottom: '1rem' }}>
-            <strong>إعدادات الفوترة المعتمدة في الخادم:</strong> العملة{' '}
-            <code>{settings.currencyCode}</code> • الضريبة الافتراضية{' '}
-            <strong>{settings.taxRatePct}%</strong> (
-            {settings.pricesIncludeTax
-              ? 'الأسعار شاملة الضريبة'
-              : 'الضريبة تضاف فوق السعر'}
-            ) • سياسة التقريب <code>{settings.roundingPolicy}</code> • الحد الأقصى للخصم{' '}
-            <strong>{settings.maxDiscountPct}%</strong>.
+            <strong>إعدادات الفوترة:</strong> العملة{' '}
+            <strong>ل.س ({settings.currencyCode})</strong>
+            {settings.taxRatePct > 0 && (
+              <>
+                {' '}• الضريبة{' '}
+                <strong>{formatPercent(settings.taxRatePct)}</strong> (
+                {settings.pricesIncludeTax
+                  ? 'الأسعار شاملة الضريبة'
+                  : 'الضريبة تضاف فوق السعر'}
+                )
+              </>
+            )}{' '}
+            • الحد الأقصى للخصم{' '}
+            <strong>{formatPercent(settings.maxDiscountPct)}</strong>.
           </div>
         )}
 
@@ -194,13 +205,10 @@ export default function CreateInvoicePage() {
                             onChange={() => setSelectedOrderId(o.id)}
                           />
                         </td>
-                        <td>
-                          <strong className="ltr-input">{o.orderNumber}</strong>
-                          <div className="field-hint">
-                            {new Date(o.placedAt).toLocaleString('ar-SY', {
-                              dateStyle: 'short',
-                              timeStyle: 'short',
-                            })}
+                        <td className="nowrap">
+                          <strong>{formatRef(o.orderNumber)}</strong>
+                          <div className="field-hint nowrap">
+                            {formatDateTime(o.placedAt)}
                           </div>
                         </td>
                         <td>
@@ -209,20 +217,26 @@ export default function CreateInvoicePage() {
                             <div className="field-hint">{o.tableLabel}</div>
                           )}
                         </td>
-                        <td>{o.orderStatus}</td>
-                        <td>{o.itemsCount}</td>
                         <td>
+                          <span className={`order-status-pill order-status-${o.orderStatus}`}>
+                            {ORDER_STATUS_LABELS_AR[
+                              o.orderStatus as OrderLifecycleStatus
+                            ] ?? o.orderStatus}
+                          </span>
+                        </td>
+                        <td className="num">{o.itemsCount}</td>
+                        <td className="nowrap">
                           <strong>
                             {formatCurrencyAmount(o.totalAmount, currency)}
                           </strong>
                         </td>
-                        <td>
+                        <td className="nowrap">
                           {hasInv && o.existingInvoiceId ? (
                             <AppLink
                               to={`/billing/${o.existingInvoiceId}`}
                               className="btn btn-sm btn-outline"
                             >
-                              {o.existingInvoiceNumber}
+                              {formatRef(o.existingInvoiceNumber)}
                             </AppLink>
                           ) : (
                             <span className="p7-pill p7-status-available">
@@ -241,7 +255,7 @@ export default function CreateInvoicePage() {
           {selectedOrder && (
             <div className="detail-drawer-panel" style={{ marginTop: 0 }}>
               <h3 style={{ marginTop: 0 }}>
-                بيانات إصدار الفاتورة للطلب {selectedOrder.orderNumber}
+                بيانات إصدار الفاتورة للطلب {formatRef(selectedOrder.orderNumber)}
               </h3>
               <div className="form-grid-2">
                 {isManager && (
@@ -277,12 +291,10 @@ export default function CreateInvoicePage() {
               <div className="form-actions" style={{ marginTop: '0.85rem' }}>
                 <button
                   type="submit"
-                  className="btn btn-primary"
+                  className={`btn btn-primary ${isSubmitting ? 'is-loading' : ''}`}
                   disabled={isSubmitting}
                 >
-                  {isSubmitting
-                    ? 'جارٍ إصدار الفاتورة…'
-                    : 'إصدار الفاتورة وحفظ اللقطة المالية'}
+                  إصدار الفاتورة
                 </button>
               </div>
             </div>

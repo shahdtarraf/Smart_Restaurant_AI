@@ -1,4 +1,11 @@
 import { type FormEvent, useEffect, useState } from 'react'
+import { useToast } from '../../components/ui/Toast'
+import { formatMoney, formatQty } from '../../utils/format'
+import {
+  isSuspiciousCostChange,
+  normalizedCostPerIngredientUnit,
+  standardCostPerInputUnit,
+} from './unitCost'
 import InventorySubnav from '../../components/InventorySubnav'
 import AppLink from '../../router/AppLink'
 import { useLocationPath } from '../../router/navigation'
@@ -37,6 +44,8 @@ export default function StockOperationsPage() {
 
   // حقول التوريد والاستلام
   const [unitCost, setUnitCost] = useState('')
+  const [costEdited, setCostEdited] = useState(false)
+  const toast = useToast()
   const [updateStandardCost, setUpdateStandardCost] = useState(true)
   const [isInitialStock, setIsInitialStock] = useState(false)
   const [supplierName, setSupplierName] = useState('')
@@ -81,6 +90,7 @@ export default function StockOperationsPage() {
             setUnit(first.unit)
             setSupplierName(first.supplierName ?? '')
             setUnitCost(first.unitCost !== null ? String(first.unitCost) : '')
+            setCostEdited(false)
           }
         }
       } catch (err) {
@@ -118,8 +128,31 @@ export default function StockOperationsPage() {
       setUnit(found.unit)
       setSupplierName(found.supplierName ?? '')
       setUnitCost(found.unitCost !== null ? String(found.unitCost) : '')
+      setCostEdited(false)
     }
   }
+
+  const handleUnitChange = (newUnit: MeasurementUnit) => {
+    setUnit(newUnit)
+    if (!costEdited && selectedItem && selectedItem.unitCost !== null) {
+      const rescaled = standardCostPerInputUnit(
+        selectedItem.unitCost,
+        newUnit,
+        selectedItem.unit,
+      )
+      if (rescaled !== null) setUnitCost(String(rescaled))
+    }
+  }
+
+  const costNumber = unitCost.trim() !== '' ? Number(unitCost) : null
+  const normalizedCost =
+    selectedItem && costNumber !== null && Number.isFinite(costNumber)
+      ? normalizedCostPerIngredientUnit(costNumber, unit, selectedItem.unit)
+      : null
+  const costLooksSuspicious =
+    selectedItem !== null &&
+    normalizedCost !== null &&
+    isSuspiciousCostChange(normalizedCost, selectedItem.unitCost)
 
   const handleSwitchTab = (tab: OperationTab) => {
     setActiveTab(tab)
@@ -131,7 +164,7 @@ export default function StockOperationsPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!selectedIngredientId) return
+    if (!selectedIngredientId || isSubmitting) return
 
     setIsSubmitting(true)
     setErrorMsg(null)
@@ -154,6 +187,7 @@ export default function StockOperationsPage() {
           idempotencyKey: idempotencyKey.trim() || undefined,
         })
         setLastCompletedMovement(res.movement)
+        toast.success('تم تسجيل التوريد بنجاح')
       } else if (activeTab === 'issue') {
         const res = await issueStockApi({
           ingredientId: selectedIngredientId,
@@ -164,6 +198,7 @@ export default function StockOperationsPage() {
           idempotencyKey: idempotencyKey.trim() || undefined,
         })
         setLastCompletedMovement(res.movement)
+        toast.success('تم تسجيل الصرف بنجاح')
       } else {
         const res = await recordWasteOrDamageApi({
           ingredientId: selectedIngredientId,
@@ -174,6 +209,7 @@ export default function StockOperationsPage() {
           idempotencyKey: idempotencyKey.trim() || undefined,
         })
         setLastCompletedMovement(res.movement)
+        toast.success('تم تسجيل التلف/الهدر بنجاح')
       }
 
       setQuantity('')
@@ -182,7 +218,7 @@ export default function StockOperationsPage() {
       setIdempotencyKey(generateClientIdempotencyKey(`inv_${activeTab}`))
       setRefreshTick((t) => t + 1)
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError
           ? err.message
           : 'فشل تنفيذ العملية المخزنية؛ تم التراجع الذري عن المعاملة بأمان',
@@ -248,18 +284,21 @@ export default function StockOperationsPage() {
         )}
 
         {lastCompletedMovement && (
-          <div className="alert-banner alert-success" role="status">
-            <strong>تم توثيق الحركة المخزنية ذرياً بنجاح:</strong>{' '}
-            {lastCompletedMovement.operationalSubtypeLabelAr} للمكون &quot;
-            {lastCompletedMovement.ingredientNameAr}&quot; بمقدار (
-            {lastCompletedMovement.quantityDelta > 0
-              ? `+${lastCompletedMovement.quantityDelta}`
-              : lastCompletedMovement.quantityDelta}{' '}
-            {lastCompletedMovement.unit}) — الرصيد الفعلي الجديد:{' '}
+          <div className="stock-preview-box" role="status">
+            <strong>آخر حركة:</strong>{' '}
+            {lastCompletedMovement.operationalSubtypeLabelAr} —{' '}
+            {lastCompletedMovement.ingredientNameAr} —{' '}
+            {formatQty(
+              lastCompletedMovement.quantityDelta,
+              lastCompletedMovement.unit,
+            )}{' '}
+            — الرصيد الجديد:{' '}
             <strong>
-              {lastCompletedMovement.onHandAfter} {lastCompletedMovement.unit}
+              {formatQty(
+                lastCompletedMovement.onHandAfter,
+                lastCompletedMovement.unit,
+              )}
             </strong>
-            .
           </div>
         )}
 
@@ -282,8 +321,7 @@ export default function StockOperationsPage() {
               >
                 {stockItems.map((item) => (
                   <option key={item.ingredientId} value={item.ingredientId}>
-                    {item.nameAr} ({item.code}) — المتاح: {item.availableQty}{' '}
-                    {item.unit}
+                    {item.nameAr} ({item.code}) — المتاح: {formatQty(item.availableQty, item.unit)}
                   </option>
                 ))}
               </select>
@@ -296,13 +334,13 @@ export default function StockOperationsPage() {
                   {selectedItem.unitLabelAr}
                 </div>
                 <div>
-                  <strong>الرصيد الفعلي:</strong> {selectedItem.onHandQty}{' '}
-                  {selectedItem.unit}
+                  <strong>الرصيد الفعلي:</strong>{' '}
+                  {formatQty(selectedItem.onHandQty, selectedItem.unit)}
                 </div>
                 <div>
                   <strong>الرصيد المتاح للصرف:</strong>{' '}
                   <strong>
-                    {selectedItem.availableQty} {selectedItem.unit}
+                    {formatQty(selectedItem.availableQty, selectedItem.unit)}
                   </strong>
                 </div>
                 <div>
@@ -339,7 +377,9 @@ export default function StockOperationsPage() {
                   id="op-unit"
                   className="field-select"
                   value={unit}
-                  onChange={(e) => setUnit(e.target.value as MeasurementUnit)}
+                  onChange={(e) =>
+                    handleUnitChange(e.target.value as MeasurementUnit)
+                  }
                 >
                   {compatibleUnits.map((u) => (
                     <option key={u} value={u}>
@@ -364,9 +404,25 @@ export default function StockOperationsPage() {
                       min="0"
                       className="field-input ltr-input"
                       value={unitCost}
-                      onChange={(e) => setUnitCost(e.target.value)}
+                      onChange={(e) => {
+                        setUnitCost(e.target.value)
+                        setCostEdited(true)
+                      }}
                       placeholder="اتركه فارغاً لاستخدام التكلفة المعيارية الحالية"
                     />
+                    {selectedItem && normalizedCost !== null && (
+                      <small className="muted-text">
+                        التكلفة المكافئة: {formatMoney(normalizedCost)} لكل{' '}
+                        {selectedItem.unitLabelAr}
+                      </small>
+                    )}
+                    {costLooksSuspicious && selectedItem && (
+                      <span className="badge badge-warning" role="alert">
+                        تنبيه: التكلفة تختلف أكثر من 10 أضعاف عن التكلفة الحالية (
+                        {formatMoney(selectedItem.unitCost)} لكل{' '}
+                        {selectedItem.unitLabelAr}) — تحقق من الوحدة
+                      </span>
+                    )}
                   </div>
 
                   <div className="field-group">
@@ -528,7 +584,7 @@ export default function StockOperationsPage() {
                 disabled={isSubmitting}
               >
                 {isSubmitting
-                  ? 'جارٍ تنفيذ المعاملة الذرية…'
+                  ? 'جارٍ التنفيذ…'
                   : activeTab === 'receive'
                     ? 'تأكيد استلام وتوريد الكمية'
                     : activeTab === 'issue'

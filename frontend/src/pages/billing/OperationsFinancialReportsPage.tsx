@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CalendarDays, Clock, FileText, Hourglass, RefreshCw, Wallet } from 'lucide-react'
 import BillingSubnav from '../../components/BillingSubnav'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
@@ -7,6 +8,12 @@ import {
   formatCurrencyAmount,
   type OperationsFinancialReport,
 } from '../../types/phase7'
+import {
+  arabicCount,
+  formatFraction,
+  formatNumber,
+  formatPercent,
+} from '../../utils/format'
 
 export default function OperationsFinancialReportsPage() {
   const [report, setReport] = useState<OperationsFinancialReport | null>(null)
@@ -76,10 +83,11 @@ export default function OperationsFinancialReportsPage() {
           </div>
           <button
             type="button"
-            className="btn btn-sm btn-outline"
+            className={`btn btn-sm btn-outline ${isLoading ? 'is-loading' : ''}`}
             disabled={isLoading}
             onClick={() => void loadReport()}
           >
+            <RefreshCw size={15} aria-hidden="true" />
             تحديث المؤشرات
           </button>
         </div>
@@ -98,37 +106,52 @@ export default function OperationsFinancialReportsPage() {
               <h2>مؤشرات الحجوزات وقائمة الانتظار ({report.reservations.restaurantDate})</h2>
               <div className="kpi-grid" style={{ marginBottom: '1.35rem' }}>
                 <div className="kpi-card">
+                  <span className="kpi-icon">
+                    <CalendarDays size={19} aria-hidden="true" />
+                  </span>
                   <span className="kpi-label">عدد الحجوزات اليوم</span>
-                  <span className="kpi-value">{report.reservations.todayTotal}</span>
+                  <span className="kpi-value">{formatNumber(report.reservations.todayTotal)}</span>
                   <span className="kpi-sub">
-                    إجمالي الضيوف اليوم: {report.reservations.totalGuestsToday}
+                    إجمالي الضيوف اليوم: {formatNumber(report.reservations.totalGuestsToday)}
                   </span>
                 </div>
                 <div className="kpi-card">
+                  <span className="kpi-icon kpi-icon--success">
+                    <Clock size={19} aria-hidden="true" />
+                  </span>
                   <span className="kpi-label">الحجوزات القادمة</span>
-                  <span className="kpi-value" style={{ color: '#0f766e' }}>
-                    {report.reservations.upcomingCount}
+                  <span className="kpi-value" style={{ color: 'var(--forest-700)' }}>
+                    {formatNumber(report.reservations.upcomingCount)}
                   </span>
                   <span className="kpi-sub">
-                    مؤكدة: {report.reservations.confirmedCount} • جالسون: {report.reservations.seatedCount}
+                    مؤكدة: {formatNumber(report.reservations.confirmedCount)} • جالسون: {formatNumber(report.reservations.seatedCount)}
                   </span>
                 </div>
                 <div className="kpi-card">
-                  <span className="kpi-label">الحجوزات الملغاة / عدم الحضور</span>
-                  <span className="kpi-value" style={{ color: '#dc2626' }}>
-                    {report.reservations.cancelledCount} / {report.reservations.noShowCount}
+                  <span className="kpi-icon kpi-icon--danger">
+                    <CalendarDays size={19} aria-hidden="true" />
+                  </span>
+                  <span className="kpi-label">الملغاة / عدم الحضور</span>
+                  <span className="kpi-value" style={{ color: 'var(--danger)' }}>
+                    {formatFraction(
+                      report.reservations.cancelledCount,
+                      report.reservations.noShowCount,
+                    )}
                   </span>
                   <span className="kpi-sub">
-                    نسبة عدم الحضور: {report.reservations.noShowRatePct}%
+                    نسبة عدم الحضور: {formatPercent(report.reservations.noShowRatePct)}
                   </span>
                 </div>
                 <div className="kpi-card">
+                  <span className="kpi-icon kpi-icon--warning">
+                    <Hourglass size={19} aria-hidden="true" />
+                  </span>
                   <span className="kpi-label">قائمة الانتظار النشطة</span>
-                  <span className="kpi-value" style={{ color: '#b45309' }}>
-                    {report.waitlist.totalActiveCount}
+                  <span className="kpi-value" style={{ color: 'var(--warning)' }}>
+                    {formatNumber(report.waitlist.totalActiveCount)}
                   </span>
                   <span className="kpi-sub">
-                    متوسط الانتظار التقديري: ~{report.waitlist.averageEstimatedWaitMinutes} د • أُجلس اليوم: {report.waitlist.seatedTodayCount}
+                    متوسط الانتظار: ~{formatNumber(report.waitlist.averageEstimatedWaitMinutes)} د • أُجلس اليوم: {formatNumber(report.waitlist.seatedTodayCount)}
                   </span>
                 </div>
               </div>
@@ -136,15 +159,21 @@ export default function OperationsFinancialReportsPage() {
               <h2>المؤشرات المالية (الفواتير والمدفوعات)</h2>
               <div className="kpi-grid" style={{ marginBottom: '1.35rem' }}>
                 <div className="kpi-card">
+                  <span className="kpi-icon">
+                    <FileText size={19} aria-hidden="true" />
+                  </span>
                   <span className="kpi-label">إجمالي الفواتير الصادرة</span>
                   <span className="kpi-value">
-                    {report.billing.totalInvoicesCount}
+                    {formatNumber(report.billing.totalInvoicesCount)}
                   </span>
                   <span className="kpi-sub">
-                    مدفوعة: {report.billing.paidInvoicesCount} • جزئية: {report.billing.partiallyPaidInvoicesCount} • غير مدفوعة: {report.billing.unpaidInvoicesCount}
+                    مدفوعة: {formatNumber(report.billing.paidInvoicesCount)} • جزئية: {formatNumber(report.billing.partiallyPaidInvoicesCount)} • غير مدفوعة: {formatNumber(report.billing.unpaidInvoicesCount)}
                   </span>
                 </div>
                 <div className="kpi-card">
+                  <span className="kpi-icon kpi-icon--gold">
+                    <Wallet size={19} aria-hidden="true" />
+                  </span>
                   <span className="kpi-label">إجمالي قيمة الفواتير</span>
                   <span className="kpi-value" style={{ fontSize: '1.3rem' }}>
                     {formatCurrencyAmount(
@@ -153,14 +182,17 @@ export default function OperationsFinancialReportsPage() {
                     )}
                   </span>
                   <span className="kpi-sub">
-                    ملغاة (Void): {report.billing.voidedInvoicesCount} • مستردة: {report.billing.refundedInvoicesCount}
+                    ملغاة: {formatNumber(report.billing.voidedInvoicesCount)} • مستردة: {formatNumber(report.billing.refundedInvoicesCount)}
                   </span>
                 </div>
                 <div className="kpi-card">
+                  <span className="kpi-icon kpi-icon--success">
+                    <Wallet size={19} aria-hidden="true" />
+                  </span>
                   <span className="kpi-label">صافي المدفوعات المحصلة</span>
                   <span
                     className="kpi-value"
-                    style={{ fontSize: '1.3rem', color: '#166534' }}
+                    style={{ fontSize: '1.3rem', color: 'var(--success)' }}
                   >
                     {formatCurrencyAmount(
                       report.billing.netCollectedAmount,
@@ -172,10 +204,13 @@ export default function OperationsFinancialReportsPage() {
                   </span>
                 </div>
                 <div className="kpi-card">
+                  <span className="kpi-icon kpi-icon--warning">
+                    <Clock size={19} aria-hidden="true" />
+                  </span>
                   <span className="kpi-label">المبالغ المستحقة المتبقية</span>
                   <span
                     className="kpi-value"
-                    style={{ fontSize: '1.3rem', color: '#b45309' }}
+                    style={{ fontSize: '1.3rem', color: 'var(--warning)' }}
                   >
                     {formatCurrencyAmount(
                       report.billing.totalOutstandingBalance,
@@ -194,7 +229,14 @@ export default function OperationsFinancialReportsPage() {
                     <div key={item.method} className="report-bar-row">
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.92rem' }}>
                         <strong>
-                          {item.labelAr} ({item.paymentsCount} عملية)
+                          {item.labelAr} (
+                          {arabicCount(item.paymentsCount, {
+                            one: 'عملية',
+                            two: 'عمليتان',
+                            few: 'عمليات',
+                            many: 'عملية',
+                          })}
+                          )
                         </strong>
                         <strong>
                           {formatCurrencyAmount(

@@ -1,3 +1,4 @@
+import { formatDateTime } from '../../utils/format'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '../../services/api'
 import { automationApi } from '../../services/phase8Service'
@@ -299,7 +300,7 @@ export default function AutomationCenterPage() {
                       </span>
                     </td>
                     <td>{log.latencyMs ?? '—'}</td>
-                    <td>{new Date(log.createdAt).toLocaleString('ar-SY')}</td>
+                    <td><span className="nowrap">{formatDateTime(log.createdAt)}</span></td>
                     <td>
                       {log.errorMessage && (
                         <div className="muted-text" style={{ fontSize: '0.8rem' }}>

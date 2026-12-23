@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../context/useAuth'
 import { ApiError } from '../../services/api'
 import { updateMyProfileApi } from '../../services/authService'
@@ -8,6 +9,7 @@ import {
   ROLE_LABELS_AR,
   type TableZone,
 } from '../../types/auth'
+import { arabicCount, formatDateTime } from '../../utils/format'
 
 function parseTags(raw: string): string[] {
   return raw
@@ -18,6 +20,7 @@ function parseTags(raw: string): string[] {
 
 export default function ProfilePage() {
   const { user, session, applyUpdatedUser, refreshSessionNow } = useAuth()
+  const toast = useToast()
 
   const [fullName, setFullName] = useState(user?.fullName ?? '')
   const [phone, setPhone] = useState(user?.phone ?? '')
@@ -63,10 +66,12 @@ export default function ProfilePage() {
       })
       applyUpdatedUser(updated)
       setStatusMsg('تم حفظ تغييرات الملف الشخصي بنجاح')
+      toast.success('تم حفظ تغييرات الملف الشخصي بنجاح')
     } catch (err) {
-      setErrorMsg(
-        err instanceof ApiError ? err.message : 'تعذّر تحديث الملف الشخصي',
-      )
+      const msg =
+        err instanceof ApiError ? err.message : 'تعذّر تحديث الملف الشخصي'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setIsSaving(false)
     }
@@ -79,14 +84,22 @@ export default function ProfilePage() {
     const ok = await refreshSessionNow()
     setIsRefreshingToken(false)
     if (ok) {
-      setStatusMsg('تم تجديد رمز الجلسة (JWT Refresh) بنجاح مع الخادم')
+      const msg =
+        user.role === 'customer'
+          ? 'تم تحديث جلستك بنجاح'
+          : 'تم تجديد رمز الجلسة بنجاح مع الخادم'
+      setStatusMsg(msg)
+      toast.success(msg)
     } else {
-      setErrorMsg('تعذّر تجديد الجلسة؛ يرجى إعادة تسجيل الدخول')
+      const msg = 'تعذّر تجديد الجلسة؛ يرجى إعادة تسجيل الدخول'
+      setErrorMsg(msg)
+      toast.error(msg)
     }
   }
 
+  const isCustomer = user.role === 'customer'
   const expiresFormatted = session?.expiresAt
-    ? new Date(session.expiresAt * 1000).toLocaleString('ar-SA')
+    ? formatDateTime(new Date(session.expiresAt * 1000))
     : 'غير محدد'
 
   return (
@@ -94,14 +107,19 @@ export default function ProfilePage() {
       <section className="surface-card">
         <div className="surface-header">
           <div>
-            <h1>الملف الشخصي وإعدادات الجلسة</h1>
+            <h1>{isCustomer ? 'حسابي وتفضيلاتي' : 'الملف الشخصي وإعدادات الجلسة'}</h1>
             <p className="muted-text" style={{ marginBottom: 0 }}>
-              معرّف الحساب: <code>{user.id}</code> — البريد: <strong>{user.email}</strong>
+              {!isCustomer && (
+                <>
+                  معرّف الحساب: <code className="nowrap">{user.id}</code> —{' '}
+                </>
+              )}
+              البريد الإلكتروني: <strong className="num">{user.email}</strong>
             </p>
           </div>
           <div className="inline-controls">
             <span className="role-pill pill-brand">
-              الدور المُعتمد: {ROLE_LABELS_AR[user.role]}
+              {isCustomer ? 'حساب زبون' : `الدور المُعتمد: ${ROLE_LABELS_AR[user.role]}`}
             </span>
             <span className="role-pill pill-success">
               الحالة: {ACCOUNT_STATUS_LABELS_AR[user.accountStatus]}
@@ -175,12 +193,12 @@ export default function ProfilePage() {
                 </div>
 
                 <div className="field-group">
-                  <label>نقاط الولاء وإجمالي الطلبات (للقراءة فقط — محمية بـ RLS)</label>
+                  <label>نقاط الولاء وإجمالي الطلبات</label>
                   <input
                     type="text"
                     className="field-input"
                     readOnly
-                    value={`${user.customerProfile?.loyaltyPoints ?? 0} نقطة — ${user.customerProfile?.totalOrdersCount ?? 0} طلب`}
+                    value={`${arabicCount(user.customerProfile?.loyaltyPoints ?? 0, { one: 'نقطة', two: 'نقطتان', few: 'نقاط', many: 'نقطة' })} — ${arabicCount(user.customerProfile?.totalOrdersCount ?? 0, { one: 'طلب', two: 'طلبان', few: 'طلبات', many: 'طلباً' })}`}
                   />
                 </div>
               </div>
@@ -245,7 +263,11 @@ export default function ProfilePage() {
           )}
 
           <div className="form-actions">
-            <button type="submit" className="btn btn-primary" disabled={isSaving}>
+            <button
+              type="submit"
+              className={`btn btn-primary ${isSaving ? 'is-loading' : ''}`}
+              disabled={isSaving}
+            >
               {isSaving ? 'جارٍ الحفظ…' : 'حفظ التغييرات'}
             </button>
           </div>
@@ -254,29 +276,31 @@ export default function ProfilePage() {
 
       <section className="surface-card">
         <div className="surface-header">
-          <h2>أمان الجلسة وتوكن المصادقة (JWT Session)</h2>
+          <h2>{isCustomer ? 'أمان الجلسة' : 'أمان الجلسة وتوكن المصادقة'}</h2>
           <button
             type="button"
-            className="btn btn-sm btn-outline"
+            className={`btn btn-sm btn-outline ${isRefreshingToken ? 'is-loading' : ''}`}
             disabled={isRefreshingToken}
             onClick={() => void handleManualTokenRefresh()}
           >
-            {isRefreshingToken ? 'جارٍ التجديد…' : 'تجديد رمز الجلسة الآن'}
+            {isRefreshingToken ? 'جارٍ التحديث…' : 'تحديث الجلسة الآن'}
           </button>
         </div>
-        <p className="muted-text" style={{ marginBottom: '0.5rem' }}>
-          تاريخ انتهاء صلاحية رمز الوصول الحالي: <strong>{expiresFormatted}</strong>
+        <p className="muted-text" style={{ marginBottom: isCustomer ? 0 : '0.5rem' }}>
+          تنتهي الجلسة الحالية في: <strong className="nowrap">{expiresFormatted}</strong>
         </p>
-        <div>
-          <strong>الصلاحيات الممنوحة لدورك من الخادم:</strong>
-          <ul className="capabilities-list">
-            {user.capabilities.map((cap) => (
-              <li key={cap} className="capability-chip">
-                {cap}
-              </li>
-            ))}
-          </ul>
-        </div>
+        {!isCustomer && (
+          <div>
+            <strong>نطاقات العمل الممنوحة لدورك:</strong>
+            <ul className="capabilities-list">
+              {user.capabilities.map((cap) => (
+                <li key={cap} className="capability-chip">
+                  {cap}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
     </div>
   )

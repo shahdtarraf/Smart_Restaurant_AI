@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { formatMoney } from '../../utils/format'
 import MenuAdminSubnav from '../../components/MenuAdminSubnav'
 import { useAuth } from '../../context/useAuth'
 import { ApiError } from '../../services/api'
@@ -308,7 +309,7 @@ export default function IngredientsCatalogPage() {
               </div>
 
               <div className="field-group">
-                <label htmlFor="ing-cost">التكلفة المعيارية للوحدة (ر.س)</label>
+                <label htmlFor="ing-cost">التكلفة المعيارية للوحدة (ل.س)</label>
                 <input
                   id="ing-cost"
                   type="number"
@@ -527,7 +528,7 @@ export default function IngredientsCatalogPage() {
                       <td>{ing.unitLabelAr}</td>
                       <td>
                         {ing.unitCost > 0 ? (
-                          <strong>{ing.unitCost.toFixed(2)} ر.س</strong>
+                          <strong>{formatMoney(ing.unitCost)}</strong>
                         ) : (
                           <span className="role-pill pill-warning">
                             غير محددة (0.00)

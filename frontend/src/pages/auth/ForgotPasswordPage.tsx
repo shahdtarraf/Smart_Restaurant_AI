@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { UtensilsCrossed } from 'lucide-react'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import { forgotPasswordApi } from '../../services/authService'
@@ -37,9 +38,19 @@ export default function ForgotPasswordPage() {
   return (
     <section className="auth-shell" dir="rtl">
       <div className="auth-card">
+        <div className="auth-card-brand">
+          <span className="brand-emblem">
+            <UtensilsCrossed size={20} strokeWidth={2} aria-hidden="true" />
+          </span>
+          <div>
+            <div className="brand-name-ar">مطعم الذكاء المتكامل</div>
+            <div className="brand-name-en">Smart Restaurant AI</div>
+          </div>
+        </div>
+
         <h1>استعادة كلمة المرور</h1>
         <p className="muted-text">
-          أدخل بريدك الإلكتروني لإرسال رابط آمن لإعادة تعيين كلمة المرور عبر Supabase Auth.
+          أدخل بريدك الإلكتروني المسجل وسنرسل لك رابطاً آمناً لإعادة تعيين كلمة المرور.
         </p>
 
         {errorMessage && (
@@ -70,7 +81,7 @@ export default function ForgotPasswordPage() {
 
           <button
             type="submit"
-            className="btn btn-primary"
+            className={`btn btn-primary btn-lg btn-block ${isSubmitting ? 'is-loading' : ''}`}
             disabled={isSubmitting}
           >
             {isSubmitting ? 'جارٍ الإرسال…' : 'إرسال رابط الاستعادة'}

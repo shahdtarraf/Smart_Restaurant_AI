@@ -1,3 +1,4 @@
+import { formatDateTime, formatMoney } from '../../utils/format'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '../../services/api'
 import { reportsApi } from '../../services/phase8Service'
@@ -273,7 +274,7 @@ export default function AdvancedReportsPage() {
                                 ? '—'
                                 : col.isCurrency &&
                                     typeof row[col.key] === 'number'
-                                  ? `${Number(row[col.key]).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${report.currencyCode}`
+                                  ? formatMoney(Number(row[col.key]), report.currencyCode)
                                   : String(row[col.key])}
                             </td>
                           ))}
@@ -289,7 +290,7 @@ export default function AdvancedReportsPage() {
                               ? ''
                               : col.isCurrency &&
                                   typeof section.totalsRow[col.key] === 'number'
-                                ? `${Number(section.totalsRow[col.key]).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${report.currencyCode}`
+                                ? formatMoney(Number(section.totalsRow[col.key]), report.currencyCode)
                                 : String(section.totalsRow[col.key])}
                           </td>
                         ))}
@@ -342,7 +343,7 @@ export default function AdvancedReportsPage() {
                     </td>
                     <td>{h.exportFormat.toUpperCase()}</td>
                     <td>{h.generatedByName ?? '—'}</td>
-                    <td>{new Date(h.createdAt).toLocaleString('ar-SY')}</td>
+                    <td><span className="nowrap">{formatDateTime(h.createdAt)}</span></td>
                   </tr>
                 ))
               )}

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
+import { AlertTriangle, CheckCircle2, ChefHat, Clock, Flame } from 'lucide-react'
 import AppLink from '../../router/AppLink'
 import { fetchInventoryAlertsApi } from '../../services/inventoryService'
 import { fetchKdsQueueApi } from '../../services/ordersService'
 import type { InventoryAlertItem } from '../../types/inventory'
 import type { KdsQueueResponse } from '../../types/orders'
+import { arabicCount, formatNumber, formatQty } from '../../utils/format'
 
 export default function KitchenWorkspacePage() {
   const [queue, setQueue] = useState<KdsQueueResponse | null>(null)
@@ -42,7 +44,8 @@ export default function KitchenWorkspacePage() {
         </div>
         <div className="inline-actions">
           <AppLink to="/kds" className="btn btn-gold btn-lg">
-            فتح شاشة المطبخ الحية (KDS)
+            <ChefHat size={18} aria-hidden="true" />
+            فتح شاشة المطبخ الحية
           </AppLink>
           <AppLink
             to="/inventory/stock"
@@ -55,30 +58,46 @@ export default function KitchenWorkspacePage() {
       </section>
 
       <div className="kpi-grid">
-        <div className="kpi-tile">
+        <div className="kpi-card">
+          <span className="kpi-icon">
+            <Clock size={19} aria-hidden="true" />
+          </span>
           <span className="kpi-label">طلبات بانتظار التحضير</span>
           <span className="kpi-value">
-            {(queue?.summary.pendingCount ?? 0) +
-              (queue?.summary.confirmedCount ?? 0)}
+            {formatNumber(
+              (queue?.summary.pendingCount ?? 0) +
+                (queue?.summary.confirmedCount ?? 0),
+            )}
           </span>
           <span className="kpi-sub">جاهزة للبدء الفوري</span>
         </div>
 
-        <div className="kpi-tile kpi-tile--gold">
+        <div className="kpi-card">
+          <span className="kpi-icon kpi-icon--gold">
+            <Flame size={19} aria-hidden="true" />
+          </span>
           <span className="kpi-label">قيد التحضير الآن</span>
-          <span className="kpi-value">{queue?.summary.preparingCount ?? 0}</span>
+          <span className="kpi-value">{formatNumber(queue?.summary.preparingCount ?? 0)}</span>
           <span className="kpi-sub">في محطات المطبخ النشطة</span>
         </div>
 
-        <div className="kpi-tile kpi-tile--success">
+        <div className="kpi-card">
+          <span className="kpi-icon kpi-icon--success">
+            <CheckCircle2 size={19} aria-hidden="true" />
+          </span>
           <span className="kpi-label">جاهزة للتقديم</span>
-          <span className="kpi-value">{queue?.summary.readyCount ?? 0}</span>
+          <span className="kpi-value">{formatNumber(queue?.summary.readyCount ?? 0)}</span>
           <span className="kpi-sub">بانتظار التسليم للصالة</span>
         </div>
 
-        <div className={`kpi-tile ${(queue?.summary.delayedCount ?? 0) > 0 ? 'kpi-tile--danger' : 'kpi-tile--success'}`}>
-          <span className="kpi-label">طلبات متأخرة (SLA)</span>
-          <span className="kpi-value">{queue?.summary.delayedCount ?? 0}</span>
+        <div className="kpi-card">
+          <span
+            className={`kpi-icon ${(queue?.summary.delayedCount ?? 0) > 0 ? 'kpi-icon--danger' : 'kpi-icon--success'}`}
+          >
+            <AlertTriangle size={19} aria-hidden="true" />
+          </span>
+          <span className="kpi-label">طلبات متأخرة عن الموعد</span>
+          <span className="kpi-value">{formatNumber(queue?.summary.delayedCount ?? 0)}</span>
           <span className="kpi-sub">تتطلب أولوية قصوى</span>
         </div>
       </div>
@@ -86,7 +105,14 @@ export default function KitchenWorkspacePage() {
       <div className="grid-2">
         <section className="surface-card">
           <div className="surface-header">
-            <h2 style={{ margin: 0 }}>تنبيهات توفر المكونات ({alerts.length})</h2>
+            <h2 style={{ margin: 0 }}>
+              تنبيهات توفر المكونات ({arabicCount(alerts.length, {
+                one: 'تنبيه',
+                two: 'تنبيهان',
+                few: 'تنبيهات',
+                many: 'تنبيهاً',
+              })})
+            </h2>
             <AppLink to="/inventory/stock" className="btn btn-sm btn-secondary">
               فحص الأرصدة والبلاغات
             </AppLink>
@@ -113,7 +139,7 @@ export default function KitchenWorkspacePage() {
                       a.severity === 'critical' ? 'badge-danger' : 'badge-warning'
                     }`}
                   >
-                    {a.availableQty} {a.unit}
+                    {formatQty(a.availableQty, a.unit)}
                   </span>
                 </div>
               ))}

@@ -1,3 +1,4 @@
+import { formatTime } from '../../utils/format'
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../context/useAuth'
 import { ApiError } from '../../services/api'
@@ -183,15 +184,9 @@ export default function MySchedulePage() {
                         <td>{sh.shiftDate}</td>
                         <td>{sh.scheduleTitle}</td>
                         <td>
-                          {new Date(sh.startAt).toLocaleTimeString('en-GB', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}{' '}
+                          <span className="num">{formatTime(sh.startAt)}</span>{' '}
                           –{' '}
-                          {new Date(sh.endAt).toLocaleTimeString('en-GB', {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          <span className="num">{formatTime(sh.endAt)}</span>
                         </td>
                         <td>{sh.durationHours} ساعة</td>
                         <td>{sh.station ?? '—'}</td>

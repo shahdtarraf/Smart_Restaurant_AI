@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import BillingSubnav from '../../components/BillingSubnav'
+import { useAuth } from '../../context/useAuth'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import { fetchPaymentsApi } from '../../services/phase7Service'
@@ -10,8 +11,19 @@ import {
   type PaymentRecord,
   type PaymentTxStatus,
 } from '../../types/phase7'
+import {
+  arabicCount,
+  formatDateTime,
+  formatFraction,
+  formatRef,
+} from '../../utils/format'
 
 export default function PaymentsHistoryPage() {
+  const { user } = useAuth()
+  const isStaff =
+    user?.role === 'receptionist' ||
+    user?.role === 'manager' ||
+    user?.role === 'owner'
   const [items, setItems] = useState<PaymentRecord[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -65,9 +77,11 @@ export default function PaymentsHistoryPage() {
       <section className="surface-card">
         <div className="surface-header">
           <div>
-            <h1>سجل المدفوعات والاسترجاعات المالية</h1>
+            <h1>{isStaff ? 'سجل المدفوعات والاسترجاعات المالية' : 'سجل مدفوعاتي'}</h1>
             <p className="muted-text" style={{ marginBottom: 0 }}>
-              دفتر حركات دفع واسترجاع غير قابل للحذف الصامت ومرتبط مباشرة بالفواتير والطلبات.
+              {isStaff
+                ? 'دفتر حركات دفع واسترجاع مرتب من الأحدث إلى الأقدم ومرتبط بالفواتير والطلبات.'
+                : 'جميع المدفوعات المسجلة على فواتيرك مرتبة من الأحدث إلى الأقدم.'}
             </p>
           </div>
         </div>
@@ -158,30 +172,31 @@ export default function PaymentsHistoryPage() {
                     <th>طريقة الدفع</th>
                     <th>الحالة</th>
                     <th>المرجع</th>
-                    <th>المستلم</th>
+                    {isStaff && <th>المستلم</th>}
                     <th>التاريخ</th>
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((p) => (
                     <tr key={p.id}>
-                      <td>
+                      <td className="nowrap">
                         <AppLink to={`/billing/${p.invoiceId}`}>
-                          <strong className="ltr-input">{p.invoiceNumber}</strong>
+                          <strong>{formatRef(p.invoiceNumber)}</strong>
                         </AppLink>
                       </td>
-                      <td>
+                      <td className="nowrap">
                         <AppLink to={`/orders/${p.orderId}`}>
-                          <span className="ltr-input">{p.orderNumber}</span>
+                          <span>{formatRef(p.orderNumber)}</span>
                         </AppLink>
                       </td>
                       <td
+                        className="nowrap"
                         style={{
                           fontWeight: 700,
-                          color: p.isRefund ? '#dc2626' : '#166534',
+                          color: p.isRefund ? 'var(--danger)' : 'var(--success)',
                         }}
                       >
-                        {p.isRefund ? '-' : ''}
+                        {p.isRefund ? '−' : ''}
                         {formatCurrencyAmount(p.amount)}
                       </td>
                       <td>{p.paymentMethodLabelAr}</td>
@@ -190,13 +205,14 @@ export default function PaymentsHistoryPage() {
                           {p.statusLabelAr}
                         </span>
                       </td>
-                      <td className="ltr-input">{p.reference ?? `#${p.attemptNumber}`}</td>
-                      <td>{p.processedByName ?? '—'}</td>
-                      <td>
-                        {new Date(p.paidAt ?? p.createdAt).toLocaleString(
-                          'ar-SY',
-                          { dateStyle: 'short', timeStyle: 'short' },
-                        )}
+                      <td className="nowrap">
+                        {p.reference && p.reference.trim() !== ''
+                          ? formatRef(p.reference)
+                          : '—'}
+                      </td>
+                      {isStaff && <td>{p.processedByName ?? '—'}</td>}
+                      <td className="nowrap">
+                        {formatDateTime(p.paidAt ?? p.createdAt)}
                       </td>
                     </tr>
                   ))}
@@ -206,7 +222,15 @@ export default function PaymentsHistoryPage() {
 
             <div className="pagination-bar">
               <span>
-                إجمالي الحركات: <strong>{total}</strong> — صفحة {page} من {totalPages}
+                <strong>
+                  {arabicCount(total, {
+                    one: 'حركة',
+                    two: 'حركتان',
+                    few: 'حركات',
+                    many: 'حركة',
+                  })}
+                </strong>{' '}
+                — صفحة {formatFraction(page, totalPages)}
               </span>
               <div className="inline-controls">
                 <button

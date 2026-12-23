@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { formatMoney } from '../../utils/format'
 import MenuAdminSubnav from '../../components/MenuAdminSubnav'
 import { useAuth } from '../../context/useAuth'
 import AppLink from '../../router/AppLink'
@@ -427,7 +428,7 @@ export default function MenuItemsPage() {
 
             <div className="form-grid-3">
               <div className="field-group">
-                <label htmlFor="itm-price">سعر البيع (ر.س) *</label>
+                <label htmlFor="itm-price">سعر البيع (ل.س) *</label>
                 <input
                   id="itm-price"
                   type="number"
@@ -663,7 +664,7 @@ export default function MenuItemsPage() {
                         )}
                       </td>
                       <td>
-                        <strong>{item.price.toFixed(2)} ر.س</strong>
+                        <strong>{formatMoney(item.price)}</strong>
                         <div className="field-hint">
                           {item.prepTimeMinutes} دقيقة
                         </div>
@@ -680,10 +681,9 @@ export default function MenuItemsPage() {
                               <div>
                                 التكلفة:{' '}
                                 <strong>
-                                  {(
-                                    item.financialSummary?.estimatedCost ?? 0
-                                  ).toFixed(2)}{' '}
-                                  ر.س
+                                  {formatMoney(
+                                    item.financialSummary?.estimatedCost ?? 0,
+                                  )}
                                 </strong>
                               </div>
                               <div className="field-hint">
@@ -851,7 +851,7 @@ export default function MenuItemsPage() {
                 </div>
               </div>
               <span className="dish-price">
-                {detailItem.price.toFixed(2)} ر.س
+                {formatMoney(detailItem.price)}
               </span>
             </div>
 

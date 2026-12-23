@@ -1,3 +1,4 @@
+import { formatFraction, formatMoney as formatMoneyBase, formatNumber } from '../../utils/format'
 import { useCallback, useEffect, useState } from 'react'
 import {
   ProgressGauge,
@@ -15,10 +16,7 @@ import type {
 
 function formatMoney(n: number | null | undefined, cur: string): string {
   if (n === null || n === undefined) return 'غير متاح'
-  return `${n.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ${cur}`
+  return formatMoneyBase(n, cur)
 }
 
 export default function AnalyticsForecastingPage() {
@@ -584,8 +582,8 @@ export default function AnalyticsForecastingPage() {
                     tone="gold"
                   />
                   <div className="inline-actions" style={{ justifyContent: 'space-between', fontSize: '0.88rem' }}>
-                    <span>متوسط التقييم: <strong>{overview.customerSatisfaction.avgOverallRating.toFixed(1)} / 5 ★</strong></span>
-                    <span>متوسط الخدمة: <strong>{overview.customerSatisfaction.avgServiceRating.toFixed(1)} / 5 ★</strong></span>
+                    <span>متوسط التقييم: <strong>{formatFraction(formatNumber(overview.customerSatisfaction.avgOverallRating,{maxFractionDigits:1}), 5)} ★</strong></span>
+                    <span>متوسط الخدمة: <strong>{formatFraction(formatNumber(overview.customerSatisfaction.avgServiceRating,{maxFractionDigits:1}), 5)} ★</strong></span>
                     <span>تقييمات سلبية: <strong>{overview.customerSatisfaction.negativeCount}</strong></span>
                   </div>
                 </div>

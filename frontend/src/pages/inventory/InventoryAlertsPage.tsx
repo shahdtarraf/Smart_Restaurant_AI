@@ -17,6 +17,7 @@ import {
   type MenuBomAvailabilityItem,
   STOCK_STATUS_LABELS_AR,
 } from '../../types/inventory'
+import { formatQty, formatDateTime } from '../../utils/format'
 
 export default function InventoryAlertsPage() {
   const { user } = useAuth()
@@ -218,10 +219,7 @@ export default function InventoryAlertsPage() {
                   {alert.acknowledgedAt && (
                     <div className="field-hint">
                       آخر تأكيد اطلاع:{' '}
-                      {new Date(alert.acknowledgedAt).toLocaleString('ar-SY', {
-                        dateStyle: 'short',
-                        timeStyle: 'short',
-                      })}
+                      {formatDateTime(alert.acknowledgedAt)}
                       {alert.acknowledgedByName
                         ? ` بواسطة ${alert.acknowledgedByName}`
                         : ''}
@@ -411,7 +409,7 @@ export default function InventoryAlertsPage() {
               >
                 {ingredients.map((i) => (
                   <option key={i.ingredientId} value={i.ingredientId}>
-                    {i.nameAr} — متاح: {i.availableQty} {i.unit}
+                    {i.nameAr} — متاح: {formatQty(i.availableQty, i.unit)}
                   </option>
                 ))}
               </select>
@@ -492,10 +490,7 @@ export default function InventoryAlertsPage() {
                     {history.slice(0, 12).map((h) => (
                       <tr key={h.notificationId}>
                         <td>
-                          {new Date(h.createdAt).toLocaleString('ar-SY', {
-                            dateStyle: 'short',
-                            timeStyle: 'short',
-                          })}
+                          {formatDateTime(h.createdAt)}
                         </td>
                         <td>
                           <strong>{h.titleAr}</strong>

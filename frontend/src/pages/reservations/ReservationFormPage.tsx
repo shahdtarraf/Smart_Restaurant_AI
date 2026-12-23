@@ -442,7 +442,7 @@ export default function ReservationFormPage({
                   {availability?.availableTables.map((t) => (
                     <option key={t.id} value={t.id}>
                       #{t.tableNumber} — {t.label} (سعة {t.capacity} • {t.zoneLabelAr})
-                      {availability.recommendedTableId === t.id ? ' ★ الأنسب' : ''}
+                      {availability.recommendedTableId === t.id ? ' — الأنسب' : ''}
                     </option>
                   ))}
                 </select>

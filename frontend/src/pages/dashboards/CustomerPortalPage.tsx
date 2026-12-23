@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import { BookOpen, CalendarDays, Plus, ShoppingCart, Star } from 'lucide-react'
 import { StarRatingDisplay } from '../../components/ui/StarRating'
+import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../context/useAuth'
 import AppLink from '../../router/AppLink'
 import { addToSharedCart, getSharedCartCount } from '../../services/cartStorage'
@@ -21,9 +23,11 @@ import {
   type InvoiceSummary,
   type ReservationSummary,
 } from '../../types/phase7'
+import { arabicCount, formatNumber, formatRef } from '../../utils/format'
 
 export default function CustomerPortalPage() {
   const { user } = useAuth()
+  const toast = useToast()
   const [recs, setRecs] = useState<CustomerRecommendationsResponse | null>(null)
   const [orders, setOrders] = useState<OrderSummary[]>([])
   const [reservations, setReservations] = useState<ReservationSummary[]>([])
@@ -32,7 +36,6 @@ export default function CustomerPortalPage() {
   const [skippedReviewIds, setSkippedReviewIds] = useState<string[]>([])
   const [cartCount, setCartCount] = useState(() => getSharedCartCount())
   const [loading, setLoading] = useState(true)
-  const [toastMsg, setToastMsg] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -68,7 +71,7 @@ export default function CustomerPortalPage() {
       prepTimeMinutes: item.prepTimeMinutes,
     })
     setCartCount(next.reduce((s, x) => s + x.quantity, 0))
-    setToastMsg(`تمت إضافة "${item.nameAr}" إلى سلة طلبك بنجاح.`)
+    toast.success(`تمت إضافة "${item.nameAr}" إلى سلة طلبك`)
     void recommendationsApi
       .recordEvent({
         menuItemId: item.menuItemId,
@@ -97,13 +100,15 @@ export default function CustomerPortalPage() {
         </div>
         <div className="inline-actions">
           <AppLink to="/orders/new" className="btn btn-gold">
-            السلة وطلب جديد {cartCount > 0 ? `(${cartCount})` : ''}
+            <ShoppingCart size={16} aria-hidden="true" />
+            السلة وطلب جديد {cartCount > 0 ? `(${formatNumber(cartCount)})` : ''}
           </AppLink>
           <AppLink
             to="/reservations/new"
             className="btn btn-secondary"
             style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' }}
           >
+            <CalendarDays size={16} aria-hidden="true" />
             احجز طاولة الآن
           </AppLink>
           <AppLink
@@ -111,28 +116,21 @@ export default function CustomerPortalPage() {
             className="btn btn-secondary"
             style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' }}
           >
+            <BookOpen size={16} aria-hidden="true" />
             تصفح القائمة
           </AppLink>
         </div>
       </section>
-
-      {toastMsg && (
-        <div className="alert-banner alert-success" role="status">
-          <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
-            <span>{toastMsg}</span>
-            <AppLink to="/orders/new" className="btn btn-sm btn-primary">
-              الانتقال إلى السلة وإتمام الطلب
-            </AppLink>
-          </div>
-        </div>
-      )}
 
       {/* دعوة لتقييم الطلبات المسلّمة مع خيار التخطي */}
       {pendingToReview.length > 0 && (
         <section className="surface-card" style={{ borderRight: '4px solid var(--gold-500)' }}>
           <div className="surface-header" style={{ marginBottom: '0.65rem' }}>
             <div>
-              <h2 style={{ margin: 0 }}>شاركنا رأيك في طلباتك الأخيرة ★</h2>
+              <h2 style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                <Star size={18} aria-hidden="true" style={{ color: 'var(--gold-500)' }} />
+                شاركنا رأيك في طلباتك الأخيرة
+              </h2>
               <p className="muted-text" style={{ margin: 0, fontSize: '0.86rem' }}>
                 تقييمك يساعدنا على تحسين جودة الخدمة وتخصيص توصيات الطعام لك.
               </p>
@@ -142,7 +140,7 @@ export default function CustomerPortalPage() {
             {pendingToReview.slice(0, 3).map((ord) => (
               <div key={ord.orderId} className="inventory-alert-card">
                 <div>
-                  <strong>طلب رقم {ord.orderNumber}</strong>
+                  <strong>طلب رقم {formatRef(ord.orderNumber)}</strong>
                   <div className="field-hint">
                     {ord.items.map((i) => i.nameAr).join('، ')}
                   </div>
@@ -181,8 +179,8 @@ export default function CustomerPortalPage() {
             </h2>
             <p className="muted-text" style={{ margin: 0, fontSize: '0.86rem' }}>
               {recs?.mode === 'personalized'
-                ? `مخصّصة بناءً على ${recs.basedOnOrdersCount} طلب سابق وتقييماتك وتوفر المكونات الحقيقي الآن.`
-                : 'توصيات ذكية للضيوف الجدد تعتمد على الأطباق الأكثر طلباً وتوفراً فورياً في المطبخ.'}
+                ? `مخصّصة بناءً على ${arabicCount(recs.basedOnOrdersCount, { one: 'طلب سابق', two: 'طلبين سابقين', few: 'طلبات سابقة', many: 'طلباً سابقاً' })} وتقييماتك.`
+                : 'توصيات للضيوف الجدد تعتمد على الأطباق الأكثر طلباً والمتوفرة الآن.'}
             </p>
           </div>
           <span className="badge badge-gold">
@@ -233,7 +231,8 @@ export default function CustomerPortalPage() {
                     style={{ flex: 1 }}
                     onClick={() => handleAddRecommended(item)}
                   >
-                    + أضف إلى السلة
+                    <Plus size={15} aria-hidden="true" />
+                    أضف إلى السلة
                   </button>
                 </div>
               </article>
@@ -262,13 +261,19 @@ export default function CustomerPortalPage() {
                 className="calendar-slot-card"
               >
                 <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
-                  <strong>{o.orderNumber}</strong>
+                  <strong className="nowrap">{formatRef(o.orderNumber)}</strong>
                   <span className={`order-status-pill order-status-${o.orderStatus}`}>
                     {o.orderStatusLabelAr}
                   </span>
                 </div>
                 <span className="field-hint">
-                  {formatCurrencyAmount(o.totalAmount)} • {o.itemsCount} صنف
+                  {formatCurrencyAmount(o.totalAmount)} •{' '}
+                  {arabicCount(o.itemsCount, {
+                    one: 'صنف',
+                    two: 'صنفان',
+                    few: 'أصناف',
+                    many: 'صنفاً',
+                  })}
                 </span>
               </AppLink>
             ))
@@ -305,7 +310,13 @@ export default function CustomerPortalPage() {
                   </span>
                 </div>
                 <span className="field-hint">
-                  {r.partySize} ضيوف • {r.preferredZoneLabelAr}
+                  {arabicCount(r.partySize, {
+                    one: 'ضيف',
+                    two: 'ضيفان',
+                    few: 'ضيوف',
+                    many: 'ضيفاً',
+                  })}{' '}
+                  • {r.preferredZoneLabelAr}
                 </span>
               </AppLink>
             ))
@@ -331,7 +342,7 @@ export default function CustomerPortalPage() {
                 className="calendar-slot-card"
               >
                 <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
-                  <strong>{inv.invoiceNumber}</strong>
+                  <strong className="nowrap">{formatRef(inv.invoiceNumber)}</strong>
                   <span className={`p7-pill p7-status-${inv.paymentStatus}`}>
                     {inv.paymentStatusLabelAr}
                   </span>

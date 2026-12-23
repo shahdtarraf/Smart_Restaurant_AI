@@ -266,6 +266,7 @@ export interface KdsItemIngredient {
   ingredientId: string
   nameAr: string
   quantityRequired: number
+  perPortionQuantity?: number
   unit: string
   isOptional: boolean
   availableQty: number

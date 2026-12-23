@@ -1,3 +1,4 @@
+import { formatDate } from '../../utils/format'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '../../services/api'
 import { aiAssistantApi } from '../../services/phase8Service'
@@ -244,7 +245,7 @@ export default function AiAssistantPage() {
                     </div>
                     <small className="muted-text">
                       {s.turnsCount} رسائل —{' '}
-                      {new Date(s.lastActivityAt).toLocaleDateString('ar-SY')}
+                      {formatDate(s.lastActivityAt)}
                     </small>
                   </button>
                 ))}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { CheckCircle2, Clock, FileText, Plus, Wallet } from 'lucide-react'
 import BillingSubnav from '../../components/BillingSubnav'
 import { useAuth } from '../../context/useAuth'
 import { useDomainRealtime } from '../../hooks/useDomainRealtime'
@@ -15,6 +16,13 @@ import {
   type DerivedInvoicePaymentStatus,
   type InvoiceSummary,
 } from '../../types/phase7'
+import {
+  arabicCount,
+  formatDateTime,
+  formatFraction,
+  formatNumber,
+  formatRef,
+} from '../../utils/format'
 
 const PAYMENT_STATUS_FILTERS: DerivedInvoicePaymentStatus[] = [
   'unpaid',
@@ -105,17 +113,22 @@ export default function InvoicesListPage() {
           <div>
             <h1>{isStaff ? 'سجل الفواتير المالية' : 'فواتيري ومدفوعاتي'}</h1>
             <p className="muted-text" style={{ marginBottom: 0 }}>
-              مستندات مالية موثقة مرتبطة بالطلبات مع حفظ لقطة الأسعار والرصيد المتبقي وفواتير PDF العربية.
+              {isStaff
+                ? 'إدارة الفواتير والمدفوعات وتصدير الإيصالات العربية بصيغة PDF.'
+                : 'اعرض فواتير طلباتك وحالة الدفع وحمّل الإيصال بصيغة PDF.'}
             </p>
           </div>
-          <div className="inline-controls">
-            <span className={`kds-live-badge kds-live-${realtime.connectionState}`}>
-              <span className="kds-live-dot" />
-              {realtime.connectionState === 'connected' ? 'بث مالي حي' : 'مزامنة تلقائية'}
-            </span>
+          <div className="inline-actions">
+            {isStaff && (
+              <span className={`kds-live-badge kds-live-${realtime.connectionState}`}>
+                <span className="kds-live-dot" />
+                {realtime.connectionState === 'connected' ? 'بث مالي حي' : 'مزامنة تلقائية'}
+              </span>
+            )}
             {isStaff && (
               <AppLink to="/billing/new" className="btn btn-sm btn-primary">
-                + إصدار فاتورة من طلب
+                <Plus size={16} aria-hidden="true" />
+                إصدار فاتورة من طلب
               </AppLink>
             )}
           </div>
@@ -130,35 +143,49 @@ export default function InvoicesListPage() {
         {isStaff && kpis && (
           <div className="kpi-grid" style={{ marginBottom: '1.1rem' }}>
             <div className="kpi-card">
+              <span className="kpi-icon">
+                <FileText size={19} aria-hidden="true" />
+              </span>
               <span className="kpi-label">إجمالي الفواتير</span>
-              <span className="kpi-value">{kpis.totalInvoicesCount}</span>
+              <span className="kpi-value">{formatNumber(kpis.totalInvoicesCount)}</span>
               <span className="kpi-sub">
-                مدفوعة: {kpis.paidInvoicesCount} • جزئية: {kpis.partiallyPaidInvoicesCount} • غير مدفوعة: {kpis.unpaidInvoicesCount}
+                مدفوعة: {formatNumber(kpis.paidInvoicesCount)} • جزئية: {formatNumber(kpis.partiallyPaidInvoicesCount)} • غير مدفوعة: {formatNumber(kpis.unpaidInvoicesCount)}
               </span>
             </div>
             <div className="kpi-card">
+              <span className="kpi-icon kpi-icon--gold">
+                <Wallet size={19} aria-hidden="true" />
+              </span>
               <span className="kpi-label">إجمالي قيمة الفواتير</span>
               <span className="kpi-value" style={{ fontSize: '1.3rem' }}>
                 {formatCurrencyAmount(kpis.totalBilledAmount, kpis.currencyCode)}
               </span>
             </div>
             <div className="kpi-card">
+              <span className="kpi-icon kpi-icon--success">
+                <CheckCircle2 size={19} aria-hidden="true" />
+              </span>
               <span className="kpi-label">صافي التحصيل الفعلي</span>
               <span
                 className="kpi-value"
-                style={{ fontSize: '1.3rem', color: '#166534' }}
+                style={{ fontSize: '1.3rem', color: 'var(--success)' }}
               >
                 {formatCurrencyAmount(kpis.netCollectedAmount, kpis.currencyCode)}
               </span>
-              <span className="kpi-sub">
-                مستردات: {formatCurrencyAmount(kpis.totalRefundedAmount, kpis.currencyCode)}
-              </span>
+              {kpis.totalRefundedAmount > 0 && (
+                <span className="kpi-sub">
+                  مستردات: {formatCurrencyAmount(kpis.totalRefundedAmount, kpis.currencyCode)}
+                </span>
+              )}
             </div>
             <div className="kpi-card">
+              <span className="kpi-icon kpi-icon--warning">
+                <Clock size={19} aria-hidden="true" />
+              </span>
               <span className="kpi-label">المبالغ المستحقة المتبقية</span>
               <span
                 className="kpi-value"
-                style={{ fontSize: '1.3rem', color: '#b45309' }}
+                style={{ fontSize: '1.3rem', color: 'var(--warning)' }}
               >
                 {formatCurrencyAmount(
                   kpis.totalOutstandingBalance,
@@ -232,7 +259,7 @@ export default function InvoicesListPage() {
                   <tr>
                     <th>رقم الفاتورة</th>
                     <th>الطلب</th>
-                    <th>الزبون</th>
+                    {isStaff && <th>الزبون</th>}
                     <th>الإجمالي</th>
                     <th>المدفوع</th>
                     <th>المتبقي</th>
@@ -244,29 +271,30 @@ export default function InvoicesListPage() {
                 <tbody>
                   {invoices.map((inv) => (
                     <tr key={inv.id}>
-                      <td>
-                        <strong className="ltr-input">{inv.invoiceNumber}</strong>
+                      <td className="nowrap">
+                        <strong>{formatRef(inv.invoiceNumber)}</strong>
                       </td>
-                      <td>
+                      <td className="nowrap">
                         <AppLink to={`/orders/${inv.orderId}`}>
-                          <span className="ltr-input">{inv.orderNumber}</span>
+                          <span>{formatRef(inv.orderNumber)}</span>
                         </AppLink>
                         {inv.tableLabel && (
                           <div className="field-hint">{inv.tableLabel}</div>
                         )}
                       </td>
-                      <td>{inv.customerName}</td>
-                      <td>
+                      {isStaff && <td>{inv.customerName}</td>}
+                      <td className="nowrap">
                         <strong>
                           {formatCurrencyAmount(inv.totalAmount, inv.currencyCode)}
                         </strong>
                       </td>
-                      <td style={{ color: '#166534', fontWeight: 600 }}>
+                      <td className="nowrap" style={{ color: 'var(--success)', fontWeight: 600 }}>
                         {formatCurrencyAmount(inv.netPaidAmount, inv.currencyCode)}
                       </td>
                       <td
+                        className="nowrap"
                         style={{
-                          color: inv.remainingBalance > 0 ? '#b45309' : '#475569',
+                          color: inv.remainingBalance > 0 ? 'var(--warning)' : 'var(--text-muted)',
                           fontWeight: 700,
                         }}
                       >
@@ -280,18 +308,13 @@ export default function InvoicesListPage() {
                           {inv.paymentStatusLabelAr}
                         </span>
                       </td>
-                      <td>
-                        {new Date(inv.issuedAt).toLocaleString('ar-SY', {
-                          dateStyle: 'short',
-                          timeStyle: 'short',
-                        })}
-                      </td>
-                      <td>
+                      <td className="nowrap">{formatDateTime(inv.issuedAt)}</td>
+                      <td className="nowrap">
                         <AppLink
                           to={`/billing/${inv.id}`}
                           className="btn btn-sm btn-primary"
                         >
-                          عرض / دفع / PDF
+                          {isStaff ? 'عرض / دفع / PDF' : 'عرض الفاتورة'}
                         </AppLink>
                       </td>
                     </tr>
@@ -302,7 +325,15 @@ export default function InvoicesListPage() {
 
             <div className="pagination-bar">
               <span>
-                إجمالي الفواتير: <strong>{total}</strong> — صفحة {page} من {totalPages}
+                <strong>
+                  {arabicCount(total, {
+                    one: 'فاتورة',
+                    two: 'فاتورتان',
+                    few: 'فواتير',
+                    many: 'فاتورة',
+                  })}
+                </strong>{' '}
+                — صفحة {formatFraction(page, totalPages)}
               </span>
               <div className="inline-controls">
                 <button

@@ -10,12 +10,10 @@ import {
   type InventoryValuationReport,
   STOCK_STATUS_LABELS_AR,
 } from '../../types/inventory'
+import { formatQty, formatDateTime, formatMoney } from '../../utils/format'
 
 function formatCurrency(val: number): string {
-  return `${val.toLocaleString('ar-SY', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ل.س`
+  return formatMoney(val)
 }
 
 export default function InventoryReportsPage() {
@@ -264,10 +262,10 @@ export default function InventoryReportsPage() {
                         </td>
                         <td>{item.supplierName ?? '—'}</td>
                         <td>
-                          {item.onHandQty} {item.unit}
+                          {formatQty(item.onHandQty, item.unit)}
                         </td>
                         <td>
-                          {item.availableQty} {item.unit}
+                          {formatQty(item.availableQty, item.unit)}
                         </td>
                         <td>{formatCurrency(item.unitCost)}</td>
                         <td>
@@ -350,10 +348,7 @@ export default function InventoryReportsPage() {
                         </td>
                         <td>{r.generatedByName ?? 'الإدارة'}</td>
                         <td>
-                          {new Date(r.createdAt).toLocaleString('ar-SY', {
-                            dateStyle: 'short',
-                            timeStyle: 'short',
-                          })}
+                          {formatDateTime(r.createdAt)}
                         </td>
                       </tr>
                     ))}

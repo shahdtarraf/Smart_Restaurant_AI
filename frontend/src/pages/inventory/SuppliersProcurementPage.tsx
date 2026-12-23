@@ -19,6 +19,7 @@ import {
   SUGGESTION_STATUS_LABELS_AR,
   type SupplierSummary,
 } from '../../types/inventory'
+import { formatDateTime, formatMoney, formatQty } from '../../utils/format'
 
 export default function SuppliersProcurementPage() {
   const { user } = useAuth()
@@ -217,19 +218,13 @@ export default function SuppliersProcurementPage() {
                 <div className="field-hint">
                   عمليات التوريد المستلمة: {sup.totalReceivedTransactions} • إجمالي قيمة التوريدات:{' '}
                   <strong>
-                    {sup.totalReceivedValuation.toLocaleString('ar-SY', {
-                      minimumFractionDigits: 2,
-                    })}{' '}
-                    ل.س
+                    {formatMoney(sup.totalReceivedValuation)}
                   </strong>
                 </div>
                 <div className="field-hint">
                   آخر توريد:{' '}
                   {sup.lastDeliveryAt
-                    ? new Date(sup.lastDeliveryAt).toLocaleString('ar-SY', {
-                        dateStyle: 'short',
-                        timeStyle: 'short',
-                      })
+                    ? formatDateTime(sup.lastDeliveryAt)
                     : 'لا توجد توريدات مسجلة بعد'}
                 </div>
                 <div className="field-hint">
@@ -386,18 +381,15 @@ export default function SuppliersProcurementPage() {
                       <td>
                         <strong>{sug.ingredientNameAr}</strong>
                         <div className="field-hint">
-                          المتاح: {sug.currentAvailableQty} {sug.unit}
+                          المتاح: {formatQty(sug.currentAvailableQty, sug.unit)}
                           {sug.supplierName ? ` • ${sug.supplierName}` : ''}
                         </div>
                       </td>
                       <td>
-                        {sug.suggestedQty} {sug.unit}
+                        {formatQty(sug.suggestedQty, sug.unit)}
                       </td>
-                      <td>
-                        {sug.estimatedCost.toLocaleString('ar-SY', {
-                          minimumFractionDigits: 2,
-                        })}{' '}
-                        ل.س
+                      <td className="nowrap">
+                        {formatMoney(sug.estimatedCost)}
                       </td>
                       <td>
                         <span className="role-pill pill-neutral">
@@ -488,10 +480,7 @@ export default function SuppliersProcurementPage() {
                 {receivingHistory.map((rx) => (
                   <tr key={rx.id}>
                     <td>
-                      {new Date(rx.createdAt).toLocaleString('ar-SY', {
-                        dateStyle: 'short',
-                        timeStyle: 'short',
-                      })}
+                      {formatDateTime(rx.createdAt)}
                     </td>
                     <td>
                       <strong>{rx.ingredientNameAr}</strong> ({rx.ingredientCode}
@@ -499,16 +488,14 @@ export default function SuppliersProcurementPage() {
                     </td>
                     <td>
                       <span className="delta-positive">
-                        +{rx.quantityDelta} {rx.unit}
+                        +{formatQty(rx.quantityDelta, rx.unit)}
                       </span>
                     </td>
                     <td>{rx.supplierName ?? 'غير محدد'}</td>
                     <td>{rx.invoiceReference ?? '—'}</td>
-                    <td>
+                    <td className="nowrap">
                       {rx.totalMovementCost !== null
-                        ? `${rx.totalMovementCost.toLocaleString('ar-SY', {
-                            minimumFractionDigits: 2,
-                          })} ل.س`
+                        ? formatMoney(rx.totalMovementCost)
                         : '—'}
                     </td>
                     <td>{rx.performedByName ?? 'النظام'}</td>

@@ -1,9 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { UtensilsCrossed } from 'lucide-react'
 import { useAuth } from '../../context/useAuth'
 import AppLink from '../../router/AppLink'
 import { navigateTo, useLocationPath } from '../../router/navigation'
 import { ApiError } from '../../services/api'
 import { ROLE_HOME_PATH } from '../../types/auth'
+import { formatDateTime } from '../../utils/format'
 
 export default function LoginPage() {
   const { user, login, blockedNotice, clearBlockedNotice } = useAuth()
@@ -57,7 +59,7 @@ export default function LoginPage() {
       if (err instanceof ApiError) {
         setErrorMessage(err.message)
         if (err.lockedUntil) {
-          setLockedUntilText(new Date(err.lockedUntil).toLocaleString('ar-SA'))
+          setLockedUntilText(formatDateTime(err.lockedUntil))
         }
       } else {
         setErrorMessage('تعذّر الاتصال بخادم المصادقة، يرجى المحاولة مرة أخرى')
@@ -71,7 +73,7 @@ export default function LoginPage() {
   const activeLockTime =
     lockedUntilText ??
     (blockedNotice?.lockedUntil
-      ? new Date(blockedNotice.lockedUntil).toLocaleString('ar-SA')
+      ? formatDateTime(blockedNotice.lockedUntil)
       : null)
 
   return (
@@ -79,21 +81,7 @@ export default function LoginPage() {
       <div className="auth-card">
         <div className="auth-card-brand">
           <span className="brand-emblem">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" />
-              <path d="M7 2v20" />
-              <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" />
-            </svg>
+            <UtensilsCrossed size={20} strokeWidth={2} aria-hidden="true" />
           </span>
           <div>
             <div className="brand-name-ar">مطعم الذكاء المتكامل</div>
@@ -176,7 +164,7 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            className="btn btn-primary btn-lg btn-block"
+            className={`btn btn-primary btn-lg btn-block ${isSubmitting ? 'is-loading' : ''}`}
             disabled={isSubmitting}
           >
             {isSubmitting ? 'جارٍ التحقق من الهوية…' : 'دخول إلى النظام'}

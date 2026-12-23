@@ -1,7 +1,12 @@
+import { formatTime } from '../../utils/format'
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { Building2, Trees } from 'lucide-react'
 import ReservationsSubnav from '../../components/ReservationsSubnav'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../context/useAuth'
 import { useDomainRealtime } from '../../hooks/useDomainRealtime'
+import { TableLabel } from '../orders/orderDisplay'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import {
@@ -41,6 +46,8 @@ function todayDateInput(): string {
 
 export default function TablesFloorPlanPage() {
   const { user } = useAuth()
+  const toast = useToast()
+  const [deactivateTarget, setDeactivateTarget] = useState<TableSummary | null>(null)
   const isManager = user?.role === 'manager' || user?.role === 'owner'
   const isStaff =
     user?.role === 'receptionist' ||
@@ -276,38 +283,42 @@ export default function TablesFloorPlanPage() {
     setSuccessMsg(null)
     try {
       const updated = await updateTableStatusApi(tableId, nextStatus)
-      setSuccessMsg(
-        `تم تحديث حالة "${updated.label}" إلى (${updated.statusLabelAr}).`,
-      )
+      const msg = `تم تحديث حالة "${updated.label}" إلى (${updated.statusLabelAr}).`
+      setSuccessMsg(msg)
+      toast.success(msg)
       triggerRefresh()
     } catch (err) {
-      setErrorMsg(
-        err instanceof ApiError ? err.message : 'تعذّر تغيير حالة الطاولة',
-      )
+      const msg =
+        err instanceof ApiError ? err.message : 'تعذّر تغيير حالة الطاولة'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setIsActing(false)
     }
   }
 
-  const handleDeactivate = async (table: TableSummary) => {
-    if (
-      !window.confirm(
-        `هل أنت متأكد من تعطيل "${table.label}" وتحويلها إلى خارج الخدمة؟`,
-      )
-    ) {
-      return
-    }
+  const handleDeactivate = (table: TableSummary) => {
+    setDeactivateTarget(table)
+  }
+
+  const confirmDeactivate = async () => {
+    if (!deactivateTarget) return
+    const table = deactivateTarget
     setIsActing(true)
     setErrorMsg(null)
     setSuccessMsg(null)
     try {
       await deactivateTableApi(table.id)
-      setSuccessMsg(`تم تعطيل الطاولة "${table.label}" بنجاح.`)
+      const msg = `تم تعطيل الطاولة "${table.label}" بنجاح.`
+      setSuccessMsg(msg)
+      toast.success(msg)
+      setDeactivateTarget(null)
       triggerRefresh()
     } catch (err) {
-      setErrorMsg(
-        err instanceof ApiError ? err.message : 'تعذّر تعطيل الطاولة',
-      )
+      const msg =
+        err instanceof ApiError ? err.message : 'تعذّر تعطيل الطاولة'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setIsActing(false)
     }
@@ -553,8 +564,14 @@ export default function TablesFloorPlanPage() {
             <div className="floor-canvas-shell">
               <div className="floor-canvas-stage">
                 <div className="floor-zone-divider">
-                  <span>▲ الصالة الداخلية (Indoor)</span>
-                  <span>▼ الجلسة الخارجية / التراس (Outdoor)</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <Building2 size={14} strokeWidth={2} aria-hidden="true" />
+                    الصالة الداخلية (Indoor)
+                  </span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <Trees size={14} strokeWidth={2} aria-hidden="true" />
+                    الجلسة الخارجية / التراس (Outdoor)
+                  </span>
                 </div>
                 {tables.map((t) => {
                   const pos =
@@ -573,7 +590,8 @@ export default function TablesFloorPlanPage() {
                     >
                       <div>
                         <div className="floor-node-num">
-                          #{t.tableNumber} • {t.label}
+                          <span className="num">#{t.tableNumber}</span> •{' '}
+                          <TableLabel label={t.label} />
                         </div>
                         <div className="floor-node-meta">
                           سعة {t.capacity} • {t.section || t.zoneLabelAr}
@@ -765,15 +783,9 @@ export default function TablesFloorPlanPage() {
                                   </AppLink>{' '}
                                   — {r.customerName} ({r.partySize} ضيوف)
                                   <div className="field-hint">
-                                    {new Date(r.reservedFrom).toLocaleTimeString('ar-SY', {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })}{' '}
+                                    <span className="num">{formatTime(r.reservedFrom)}</span>{' '}
                                     ←{' '}
-                                    {new Date(r.reservedUntil).toLocaleTimeString('ar-SY', {
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })}
+                                    <span className="num">{formatTime(r.reservedUntil)}</span>
                                   </div>
                                 </div>
                                 <span className={`p7-pill p7-status-${r.status}`}>
@@ -1063,6 +1075,20 @@ export default function TablesFloorPlanPage() {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(deactivateTarget)}
+        title="تأكيد تعطيل الطاولة"
+        message={
+          deactivateTarget
+            ? `هل أنت متأكد من تعطيل "${deactivateTarget.label}" وتحويلها إلى خارج الخدمة؟`
+            : ''
+        }
+        confirmLabel="تعطيل الطاولة"
+        danger
+        isSubmitting={isActing}
+        onConfirm={() => void confirmDeactivate()}
+        onCancel={() => setDeactivateTarget(null)}
+      />
     </div>
   )
 }

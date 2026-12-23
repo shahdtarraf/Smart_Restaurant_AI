@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { UtensilsCrossed } from 'lucide-react'
 import { useAuth } from '../../context/useAuth'
 import AppLink from '../../router/AppLink'
 import { navigateTo } from '../../router/navigation'
@@ -77,6 +78,16 @@ export default function RegisterPage() {
   return (
     <section className="auth-shell" dir="rtl">
       <div className="auth-card auth-card-wide">
+        <div className="auth-card-brand">
+          <span className="brand-emblem">
+            <UtensilsCrossed size={20} strokeWidth={2} aria-hidden="true" />
+          </span>
+          <div>
+            <div className="brand-name-ar">مطعم الذكاء المتكامل</div>
+            <div className="brand-name-en">Smart Restaurant AI</div>
+          </div>
+        </div>
+
         <h1>إنشاء حساب زبون جديد</h1>
         <p className="muted-text">
           سجّل حسابك للاستفادة من الحجز الذكي، التوصيات المخصصة، وتتبع الطلبات لحظياً.
@@ -200,7 +211,7 @@ export default function RegisterPage() {
 
           <button
             type="submit"
-            className="btn btn-primary"
+            className={`btn btn-primary btn-lg btn-block ${isSubmitting ? 'is-loading' : ''}`}
             disabled={isSubmitting}
           >
             {isSubmitting ? 'جارٍ إنشاء الحساب…' : 'إنشاء الحساب وتسجيل الدخول'}

@@ -1,5 +1,8 @@
+import { formatDateTime, formatFraction, formatTime } from '../../utils/format'
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import ReservationsSubnav from '../../components/ReservationsSubnav'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../context/useAuth'
 import { useDomainRealtime } from '../../hooks/useDomainRealtime'
 import { ApiError } from '../../services/api'
@@ -37,6 +40,10 @@ function makeWaitlistKey(): string {
 
 export default function WaitlistDashboardPage() {
   const { user } = useAuth()
+  const toast = useToast()
+  const [noShowTarget, setNoShowTarget] = useState<WaitlistEntry | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<WaitlistEntry | null>(null)
+  const [cancelReason, setCancelReason] = useState('غادر الزبون قبل الجلوس')
   const isStaff =
     user?.role === 'receptionist' ||
     user?.role === 'manager' ||
@@ -299,8 +306,8 @@ export default function WaitlistDashboardPage() {
             </div>
             <div className="kpi-card">
               <span className="kpi-label">ملغي / عدم حضور اليوم</span>
-              <span className="kpi-value" style={{ color: '#dc2626' }}>
-                {summary.cancelledTodayCount} / {summary.noShowTodayCount}
+              <span className="kpi-value num" style={{ color: '#dc2626' }}>
+                {formatFraction(summary.cancelledTodayCount, summary.noShowTodayCount)}
               </span>
             </div>
           </div>
@@ -622,7 +629,7 @@ export default function WaitlistDashboardPage() {
                               {entry.assignedTableLabel}
                             </strong>
                             {entry.expiresAt
-                              ? ` (تنتهي مهلة الاستدعاء ${new Date(entry.expiresAt).toLocaleTimeString('ar-SY', { hour: '2-digit', minute: '2-digit' })})`
+                              ? ` (تنتهي مهلة الاستدعاء ${formatTime(entry.expiresAt)})`
                               : ''}
                           </div>
                         )}
@@ -707,18 +714,7 @@ export default function WaitlistDashboardPage() {
                               type="button"
                               className="btn btn-sm btn-danger-outline"
                               disabled={isActing}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `تسجيل عدم حضور "${entry.customerName}" وتحرير أي طاولة محجوزة له؟`,
-                                  )
-                                ) {
-                                  void runEntryAction(
-                                    () => markWaitlistNoShowApi(entry.id),
-                                    'تم تسجيل عدم الحضور وإعادة ترتيب القائمة.',
-                                  )
-                                }
-                              }}
+                              onClick={() => setNoShowTarget(entry)}
                             >
                               عدم حضور
                             </button>
@@ -732,20 +728,8 @@ export default function WaitlistDashboardPage() {
                           className="btn btn-sm btn-danger-outline"
                           disabled={isActing}
                           onClick={() => {
-                            const reason = window.prompt(
-                              'أدخل سبب إلغاء الانتظار:',
-                              'غادر الزبون قبل الجلوس',
-                            )
-                            if (reason && reason.trim().length >= 3) {
-                              void runEntryAction(
-                                () =>
-                                  cancelWaitlistEntryApi(
-                                    entry.id,
-                                    reason.trim(),
-                                  ),
-                                'تم إلغاء دور الانتظار وتحديث الترتيب.',
-                              )
-                            }
+                            setCancelTarget(entry)
+                            setCancelReason('غادر الزبون قبل الجلوس')
                           }}
                         >
                           إلغاء
@@ -818,7 +802,7 @@ export default function WaitlistDashboardPage() {
                     <strong>{ev.titleAr}</strong>
                     <div className="field-hint">{ev.messageAr}</div>
                     <div className="field-hint">
-                      {new Date(ev.createdAt).toLocaleString('ar-SY')}
+                      {formatDateTime(ev.createdAt)}
                       {ev.actorName ? ` • ${ev.actorName}` : ''}
                     </div>
                   </div>
@@ -871,6 +855,93 @@ export default function WaitlistDashboardPage() {
                   onClick={() => setPriorityTarget(null)}
                 >
                   إلغاء
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      <ConfirmDialog
+        open={Boolean(noShowTarget)}
+        title="تأكيد تسجيل عدم الحضور"
+        message={
+          noShowTarget
+            ? `هل تريد تسجيل عدم حضور "${noShowTarget.customerName}" وتحرير أي طاولة محجوزة له؟`
+            : ''
+        }
+        confirmLabel="تسجيل عدم حضور"
+        danger
+        isSubmitting={isActing}
+        onConfirm={() => {
+          if (!noShowTarget) return
+          const target = noShowTarget
+          setNoShowTarget(null)
+          void runEntryAction(
+            () => markWaitlistNoShowApi(target.id),
+            'تم تسجيل عدم الحضور وإعادة ترتيب القائمة.',
+          ).then(() => toast.info('تم تسجيل عدم الحضور وإعادة ترتيب القائمة.'))
+        }}
+        onCancel={() => setNoShowTarget(null)}
+      />
+
+      {cancelTarget && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            if (!isActing) setCancelTarget(null)
+          }}
+        >
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ marginTop: 0 }}>إلغاء دور الانتظار</h2>
+            <p className="muted-text">
+              إلغاء دور <strong>{cancelTarget.customerName}</strong> وتحديث ترتيب القائمة.
+            </p>
+            <form
+              className="form-stack"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const trimmed = cancelReason.trim()
+                if (trimmed.length < 3) {
+                  toast.warning('يرجى إدخال سبب لا يقل عن 3 أحرف.')
+                  return
+                }
+                const target = cancelTarget
+                setCancelTarget(null)
+                void runEntryAction(
+                  () => cancelWaitlistEntryApi(target.id, trimmed),
+                  'تم إلغاء دور الانتظار وتحديث الترتيب.',
+                ).then(() => toast.success('تم إلغاء دور الانتظار وتحديث الترتيب.'))
+              }}
+            >
+              <div className="field-group">
+                <label htmlFor="wl-cancel-reason">سبب الإلغاء *</label>
+                <input
+                  id="wl-cancel-reason"
+                  type="text"
+                  required
+                  minLength={3}
+                  className="field-input"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                />
+              </div>
+              <div className="form-actions">
+                <button
+                  type="submit"
+                  className={`btn btn-danger btn-sm ${isActing ? 'is-loading' : ''}`}
+                  disabled={isActing}
+                >
+                  تأكيد الإلغاء
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={isActing}
+                  onClick={() => setCancelTarget(null)}
+                >
+                  تراجع
                 </button>
               </div>
             </form>

@@ -1,4 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
+import {
+  CalendarDays,
+  ClipboardList,
+  Hourglass,
+  LayoutGrid,
+  Plus,
+  Receipt,
+  Wallet,
+} from 'lucide-react'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
 import { fetchCustomersApi } from '../../services/authService'
@@ -17,6 +26,7 @@ import {
   type TableSummary,
   type WaitlistSummary,
 } from '../../types/phase7'
+import { formatFraction, formatNumber } from '../../utils/format'
 
 export default function ReceptionDashboardPage() {
   const [customers, setCustomers] = useState<UserDetail[]>([])
@@ -92,20 +102,23 @@ export default function ReceptionDashboardPage() {
         </div>
         <div className="inline-actions">
           <AppLink to="/orders/new" className="btn btn-gold">
-            + طلب جديد (POS)
+            <Plus size={16} aria-hidden="true" />
+            طلب جديد
           </AppLink>
           <AppLink
             to="/reservations/new"
             className="btn btn-secondary"
             style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' }}
           >
-            + حجز طاولة
+            <CalendarDays size={16} aria-hidden="true" />
+            حجز طاولة
           </AppLink>
           <AppLink
             to="/billing/new"
             className="btn btn-secondary"
             style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' }}
           >
+            <Receipt size={16} aria-hidden="true" />
             إصدار فاتورة
           </AppLink>
         </div>
@@ -118,39 +131,54 @@ export default function ReceptionDashboardPage() {
       )}
 
       <div className="kpi-grid">
-        <div className="kpi-tile">
+        <div className="kpi-card">
+          <span className="kpi-icon">
+            <ClipboardList size={19} aria-hidden="true" />
+          </span>
           <span className="kpi-label">الطلبات النشطة الآن</span>
-          <span className="kpi-value">{activeOrdersCount}</span>
+          <span className="kpi-value">{formatNumber(activeOrdersCount)}</span>
           <span className="kpi-sub">متابعة التحضير والتقديم</span>
         </div>
 
-        <div className="kpi-tile kpi-tile--success">
+        <div className="kpi-card">
+          <span className="kpi-icon kpi-icon--success">
+            <LayoutGrid size={19} aria-hidden="true" />
+          </span>
           <span className="kpi-label">الطاولات المتاحة</span>
           <span className="kpi-value">
-            {availableTablesCount} / {tables.length}
+            {formatFraction(availableTablesCount, tables.length)}
           </span>
           <span className="kpi-sub">صالة داخلية وتراس خارجي</span>
         </div>
 
-        <div className="kpi-tile kpi-tile--gold">
+        <div className="kpi-card">
+          <span className="kpi-icon kpi-icon--gold">
+            <CalendarDays size={19} aria-hidden="true" />
+          </span>
           <span className="kpi-label">حجوزات اليوم</span>
-          <span className="kpi-value">{resSummary?.todayTotal ?? 0}</span>
+          <span className="kpi-value">{formatNumber(resSummary?.todayTotal ?? 0)}</span>
           <span className="kpi-sub">
-            مؤكدة: {resSummary?.confirmedCount ?? 0} • جالسون:{' '}
-            {resSummary?.seatedCount ?? 0}
+            مؤكدة: {formatNumber(resSummary?.confirmedCount ?? 0)} • جالسون:{' '}
+            {formatNumber(resSummary?.seatedCount ?? 0)}
           </span>
         </div>
 
-        <div className="kpi-tile kpi-tile--warning">
+        <div className="kpi-card">
+          <span className="kpi-icon kpi-icon--warning">
+            <Hourglass size={19} aria-hidden="true" />
+          </span>
           <span className="kpi-label">قائمة الانتظار النشطة</span>
-          <span className="kpi-value">{waitSummary?.totalActiveCount ?? 0}</span>
+          <span className="kpi-value">{formatNumber(waitSummary?.totalActiveCount ?? 0)}</span>
           <span className="kpi-sub">
-            بانتظار النداء: {waitSummary?.waitingCount ?? 0} • تم الاستدعاء:{' '}
-            {waitSummary?.notifiedCount ?? 0}
+            بانتظار النداء: {formatNumber(waitSummary?.waitingCount ?? 0)} • تم الاستدعاء:{' '}
+            {formatNumber(waitSummary?.notifiedCount ?? 0)}
           </span>
         </div>
 
-        <div className="kpi-tile">
+        <div className="kpi-card">
+          <span className="kpi-icon kpi-icon--info">
+            <Wallet size={19} aria-hidden="true" />
+          </span>
           <span className="kpi-label">فواتير مستحقة التحصيل</span>
           <span className="kpi-value" style={{ fontSize: '1.25rem' }}>
             {billSummary
@@ -162,8 +190,10 @@ export default function ReceptionDashboardPage() {
           </span>
           <span className="kpi-sub">
             فواتير غير مسددة:{' '}
-            {(billSummary?.unpaidInvoicesCount ?? 0) +
-              (billSummary?.partiallyPaidInvoicesCount ?? 0)}
+            {formatNumber(
+              (billSummary?.unpaidInvoicesCount ?? 0) +
+                (billSummary?.partiallyPaidInvoicesCount ?? 0),
+            )}
           </span>
         </div>
       </div>

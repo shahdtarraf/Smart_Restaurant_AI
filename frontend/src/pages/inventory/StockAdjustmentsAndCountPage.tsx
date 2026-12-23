@@ -16,6 +16,7 @@ import {
   type MeasurementUnit,
   type PhysicalCountReconciliationResult,
 } from '../../types/inventory'
+import { formatQty, formatDateTime } from '../../utils/format'
 
 type ReconcileMode = 'physical_count' | 'manual_adjustment'
 
@@ -249,9 +250,9 @@ export default function StockAdjustmentsAndCountPage() {
         {countResult && (
           <div className="alert-banner alert-success" role="status">
             <strong>تمت مطابقة الجرد الفعلي بنجاح:</strong> الرصيد الدفتري السابق (
-            {countResult.previousOnHandQty} {countResult.stock.unit}) ← الرصيد المجرود الفعلي (
+            {formatQty(countResult.previousOnHandQty, countResult.stock.unit)}) ← الرصيد المجرود الفعلي (
             <strong>
-              {countResult.countedQty} {countResult.stock.unit}
+              {formatQty(countResult.countedQty, countResult.stock.unit)}
             </strong>
             ) • فارق التسوية:{' '}
             <strong>
@@ -275,7 +276,7 @@ export default function StockAdjustmentsAndCountPage() {
               : adjMovement.quantityDelta}{' '}
             {adjMovement.unit}) — الرصيد بعد التسوية:{' '}
             <strong>
-              {adjMovement.onHandAfter} {adjMovement.unit}
+              {formatQty(adjMovement.onHandAfter, adjMovement.unit)}
             </strong>
             .
           </div>
@@ -296,7 +297,7 @@ export default function StockAdjustmentsAndCountPage() {
                 {stockItems.map((item) => (
                   <option key={item.ingredientId} value={item.ingredientId}>
                     {item.nameAr} ({item.code}) — الرصيد الدفتري الحالي:{' '}
-                    {item.onHandQty} {item.unit}
+                    {formatQty(item.onHandQty, item.unit)}
                   </option>
                 ))}
               </select>
@@ -313,15 +314,12 @@ export default function StockAdjustmentsAndCountPage() {
                 </div>
                 <div>
                   <strong>الكمية المحجوزة لطلبات:</strong>{' '}
-                  {selectedItem.reservedQty} {selectedItem.unit}
+                  {formatQty(selectedItem.reservedQty, selectedItem.unit)}
                 </div>
                 <div>
                   <strong>آخر جرد فعلي:</strong>{' '}
                   {selectedItem.lastCountedAt
-                    ? new Date(selectedItem.lastCountedAt).toLocaleString(
-                        'ar-SY',
-                        { dateStyle: 'short', timeStyle: 'short' },
-                      )
+                    ? formatDateTime(selectedItem.lastCountedAt)
                     : 'لم يُجرد بعد'}
                 </div>
               </div>
@@ -372,7 +370,7 @@ export default function StockAdjustmentsAndCountPage() {
                 {selectedItem && previewVariance !== null && (
                   <div className="schema-notice-box" style={{ marginTop: 0 }}>
                     <strong>معاينة فارق الجرد المتوقع:</strong> الرصيد الدفتري (
-                    {selectedItem.onHandQty} {selectedItem.unit}) ← الجرد المحوّل (
+                    {formatQty(selectedItem.onHandQty, selectedItem.unit)}) ← الجرد المحوّل (
                     {normalizedCountPreview} {selectedItem.unit}) ={' '}
                     <span
                       className={

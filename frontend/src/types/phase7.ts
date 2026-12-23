@@ -1,3 +1,4 @@
+import { formatMoney } from '../utils/format'
 import type { TableZone } from './auth'
 
 export type { TableZone }
@@ -522,12 +523,6 @@ export interface OperationsFinancialReport {
 export function formatCurrencyAmount(
   amount: number,
   currencyCode = 'SYP',
-  precision = 2,
 ): string {
-  const digits = precision === 0 ? 0 : 2
-  const label = currencyCode === 'SYP' ? 'ل.س' : currencyCode
-  return `${amount.toLocaleString('ar-SY', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  })} ${label}`
+  return formatMoney(amount, currencyCode)
 }

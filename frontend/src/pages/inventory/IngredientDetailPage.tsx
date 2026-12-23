@@ -12,12 +12,10 @@ import {
   type IngredientStockDetail,
   SHELF_LIFE_STATE_LABELS_AR,
 } from '../../types/inventory'
+import { formatQty, formatDateTime, formatMoney } from '../../utils/format'
 
 function formatCurrency(val: number): string {
-  return `${val.toLocaleString('ar-SY', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })} ل.س`
+  return formatMoney(val)
 }
 
 export default function IngredientDetailPage({
@@ -204,18 +202,17 @@ export default function IngredientDetailPage({
                 <div className="kpi-card">
                   <span className="kpi-label">الرصيد الفعلي القائم (On-Hand)</span>
                   <span className="kpi-value">
-                    {detail.stock.onHandQty} {detail.stock.unit}
+                    {formatQty(detail.stock.onHandQty, detail.stock.unit)}
                   </span>
                   <span className="kpi-sub">
-                    محجوز للطلبات: {detail.stock.reservedQty}{' '}
-                    {detail.stock.unit}
+                    محجوز للطلبات: {formatQty(detail.stock.reservedQty, detail.stock.unit)}
                   </span>
                 </div>
 
                 <div className="kpi-card">
                   <span className="kpi-label">الرصيد المتاح (Available)</span>
                   <span className="kpi-value">
-                    {detail.stock.availableQty} {detail.stock.unit}
+                    {formatQty(detail.stock.availableQty, detail.stock.unit)}
                   </span>
                   <span className="kpi-sub">
                     الحالة:{' '}
@@ -231,7 +228,7 @@ export default function IngredientDetailPage({
                   <span className="kpi-label">حدود التنبيه والمستوى المستهدف</span>
                   <span className="kpi-value" style={{ fontSize: '1.15rem' }}>
                     أدنى: {detail.stock.minThreshold} / حرج:{' '}
-                    {detail.stock.criticalThreshold} {detail.stock.unit}
+                    {formatQty(detail.stock.criticalThreshold, detail.stock.unit)}
                   </span>
                   <span className="kpi-sub">
                     المستهدف (Par): {detail.stock.targetParLevel}{' '}
@@ -299,19 +296,13 @@ export default function IngredientDetailPage({
                 <div>
                   <strong>آخر توريد:</strong>{' '}
                   {detail.stock.lastRestockedAt
-                    ? new Date(detail.stock.lastRestockedAt).toLocaleString(
-                        'ar-SY',
-                        { dateStyle: 'short', timeStyle: 'short' },
-                      )
+                    ? formatDateTime(detail.stock.lastRestockedAt)
                     : '—'}
                 </div>
                 <div>
                   <strong>آخر جرد فعلي:</strong>{' '}
                   {detail.stock.lastCountedAt
-                    ? new Date(detail.stock.lastCountedAt).toLocaleString(
-                        'ar-SY',
-                        { dateStyle: 'short', timeStyle: 'short' },
-                      )
+                    ? formatDateTime(detail.stock.lastCountedAt)
                     : 'لم يُجرد بعد'}
                 </div>
               </div>
@@ -500,7 +491,7 @@ export default function IngredientDetailPage({
                         <span className="field-hint">({dep.sku})</span>
                       </td>
                       <td>
-                        {dep.effectiveQuantityPerPortion} {detail.stock.unit}
+                        {formatQty(dep.effectiveQuantityPerPortion, detail.stock.unit)}
                       </td>
                       <td>{dep.isOptional ? 'اختياري' : 'أساسي'}</td>
                       <td>
@@ -565,10 +556,7 @@ export default function IngredientDetailPage({
                   {detail.recentMovements.map((mov) => (
                     <tr key={mov.id}>
                       <td>
-                        {new Date(mov.createdAt).toLocaleString('ar-SY', {
-                          dateStyle: 'short',
-                          timeStyle: 'medium',
-                        })}
+                        {formatDateTime(mov.createdAt)}
                       </td>
                       <td>{mov.operationalSubtypeLabelAr}</td>
                       <td>

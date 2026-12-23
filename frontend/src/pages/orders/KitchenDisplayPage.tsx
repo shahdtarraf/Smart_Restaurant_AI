@@ -1,4 +1,19 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
+import { useToast } from '../../components/ui/Toast'
+import {
+  arabicCount,
+  formatFraction,
+  formatQty,
+  formatRef,
+  formatTime,
+} from '../../utils/format'
 import OrdersSubnav from '../../components/OrdersSubnav'
 import { useOrdersRealtime } from '../../hooks/useOrdersRealtime'
 import AppLink from '../../router/AppLink'
@@ -44,7 +59,8 @@ export default function KitchenDisplayPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [actionMsg, setActionMsg] = useState<string | null>(null)
+  const toast = useToast()
+  const inFlightRef = useRef(new Set<string>())
 
   // نافذة إبلاغ المطبخ عن نفاد مكون (UC-08 / AD-5)
   const [shortageTarget, setShortageTarget] = useState<{
@@ -94,7 +110,7 @@ export default function KitchenDisplayPage() {
           setErrorMsg(
             err instanceof ApiError
               ? err.message
-              : 'تعذّر تحميل طابور شاشة المطبخ (KDS)',
+              : 'تعذّر تحميل طلبات المطبخ',
           )
         }
       } finally {
@@ -147,7 +163,8 @@ export default function KitchenDisplayPage() {
     ) {
       return ord.elapsedMinutes
     }
-    const startMs = Date.parse(ord.prepStartedAt ?? ord.placedAt)
+    // الساعة أحادية الاتجاه: تبدأ من وقت إنشاء الطلب (مطابقة للخادم)
+    const startMs = Date.parse(ord.placedAt)
     if (!Number.isFinite(startMs)) return ord.elapsedMinutes
     return Math.max(0, Math.round(((serverNowMs - startMs) / 60_000) * 10) / 10)
   }
@@ -156,9 +173,10 @@ export default function KitchenDisplayPage() {
     orderId: string,
     action: 'confirm' | 'start_prep' | 'ready' | 'serve',
   ) => {
-    setBusyKey(`ord:${orderId}`)
-    setErrorMsg(null)
-    setActionMsg(null)
+    const key = `ord:${orderId}`
+    if (inFlightRef.current.has(key)) return
+    inFlightRef.current.add(key)
+    setBusyKey(key)
     try {
       const updated =
         action === 'confirm'
@@ -168,19 +186,16 @@ export default function KitchenDisplayPage() {
             : action === 'ready'
               ? await markOrderReadyApi(orderId)
               : await serveOrderApi(orderId)
-      setActionMsg(
-        `الطلب ${updated.orderNumber}: ${updated.orderStatusLabelAr}${
-          action === 'start_prep'
-            ? ' — تم خصم مكونات الوصفة من المخزون ذرياً'
-            : ''
-        }`,
+      toast.success(
+        `الطلب ${updated.orderNumber}: ${updated.orderStatusLabelAr}`,
       )
       triggerRefresh()
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر تنفيذ إجراء المطبخ',
       )
     } finally {
+      inFlightRef.current.delete(key)
       setBusyKey(null)
     }
   }
@@ -190,22 +205,24 @@ export default function KitchenDisplayPage() {
     itemId: string,
     status: 'preparing' | 'ready',
   ) => {
-    setBusyKey(`item:${itemId}`)
-    setErrorMsg(null)
-    setActionMsg(null)
+    const key = `item:${itemId}`
+    if (inFlightRef.current.has(key)) return
+    inFlightRef.current.add(key)
+    setBusyKey(key)
     try {
       await updateKdsItemStatusApi(orderId, itemId, status)
-      setActionMsg(
+      toast.success(
         status === 'ready'
           ? 'تم تعليم الصنف كجاهز للتقديم'
           : 'تم بدء تحضير الصنف في المحطة',
       )
       triggerRefresh()
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر تحديث حالة الصنف',
       )
     } finally {
+      inFlightRef.current.delete(key)
       setBusyKey(null)
     }
   }
@@ -214,8 +231,6 @@ export default function KitchenDisplayPage() {
     e.preventDefault()
     if (!shortageTarget || submittingShortage) return
     setSubmittingShortage(true)
-    setErrorMsg(null)
-    setActionMsg(null)
     try {
       const res = await submitKitchenShortageReportApi({
         ingredientId: shortageTarget.ingredient.ingredientId,
@@ -229,7 +244,7 @@ export default function KitchenDisplayPage() {
       const disabledNames = (res.disabledMenuItems ?? [])
         .map((d) => d.nameAr)
         .join('، ')
-      setActionMsg(
+      toast.success(
         `تم إشعار مسؤول المخزون فوراً بنفاد "${shortageTarget.ingredient.nameAr}"${
           disabledNames
             ? ` — وتم إيقاف الأصناف المرتبطة تلقائياً: ${disabledNames}`
@@ -240,7 +255,7 @@ export default function KitchenDisplayPage() {
       setShortageNotes('')
       triggerRefresh()
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError
           ? err.message
           : 'تعذّر إرسال بلاغ نفاد المكون إلى المخزون',
@@ -257,7 +272,7 @@ export default function KitchenDisplayPage() {
       <section className="surface-card">
         <div className="surface-header">
           <div>
-            <h1>شاشة عرض المطبخ الحية (Smart KDS)</h1>
+            <h1>شاشة المطبخ الحية</h1>
             <p className="muted-text" style={{ marginBottom: 0 }}>
               ترتيب ذكي بالأولوية وزمن التحضير، عرض المكونات التفصيلية لكل طبق،
               إبلاغ فوري عن نفاد المكونات، والخصم الذري للمخزون عند بدء التحضير.
@@ -267,7 +282,7 @@ export default function KitchenDisplayPage() {
             <span className={`kds-live-badge kds-live-${realtime.connectionState}`}>
               <span className="kds-live-dot" />
               {realtime.connectionState === 'connected'
-                ? 'متصل لحظياً (Realtime)'
+                ? 'متصل لحظياً'
                 : realtime.connectionState === 'reconnecting'
                   ? 'إعادة الاتصال…'
                   : 'تحديث تلقائي كل 12 ثانية'}
@@ -296,11 +311,6 @@ export default function KitchenDisplayPage() {
             {errorMsg}
           </div>
         )}
-        {actionMsg && (
-          <div className="alert-banner alert-success" role="status">
-            {actionMsg}
-          </div>
-        )}
 
         {queue && (
           <div className="kpi-grid" style={{ marginBottom: '1rem' }}>
@@ -310,8 +320,19 @@ export default function KitchenDisplayPage() {
                 {queue.summary.pendingCount + queue.summary.confirmedCount}
               </span>
               <span className="kpi-sub">
-                معلّقة: {queue.summary.pendingCount} • مؤكدة:{' '}
-                {queue.summary.confirmedCount}
+                {arabicCount(queue.summary.pendingCount, {
+                  one: 'طلب معلّق',
+                  two: 'طلبان معلّقان',
+                  few: 'طلبات معلّقة',
+                  many: 'طلباً معلّقاً',
+                })}{' '}
+                •{' '}
+                {arabicCount(queue.summary.confirmedCount, {
+                  one: 'طلب مؤكد',
+                  two: 'طلبان مؤكدان',
+                  few: 'طلبات مؤكدة',
+                  many: 'طلباً مؤكداً',
+                })}
               </span>
             </div>
 
@@ -427,16 +448,16 @@ export default function KitchenDisplayPage() {
                 >
                   <div className="kds-ticket-head">
                     <div>
-                      <h2 className="kds-order-num">{ord.orderNumber}</h2>
+                      <h2 className="kds-order-num nowrap">
+                        {formatRef(ord.orderNumber)}
+                      </h2>
                       <div className="field-hint">
                         {ord.orderTypeLabelAr}
                         {ord.tableLabel ? ` • ${ord.tableLabel}` : ''}
                       </div>
                       <div className="field-hint">
                         الإنشاء:{' '}
-                        {new Date(ord.placedAt).toLocaleTimeString('ar-SY', {
-                          timeStyle: 'short',
-                        })}
+                        <span className="nowrap">{formatTime(ord.placedAt)}</span>
                       </div>
                     </div>
 
@@ -446,7 +467,16 @@ export default function KitchenDisplayPage() {
                           isOrderDelayed ? 'delayed' : ord.slaStatus
                         }`}
                       >
-                        {liveElapsed} / {ord.estimatedPrepMinutes} د
+                        <span
+                          className="nowrap"
+                          style={{ fontSize: '1.5rem', fontWeight: 800 }}
+                        >
+                          {formatFraction(
+                            Math.floor(liveElapsed),
+                            ord.estimatedPrepMinutes,
+                          )}
+                        </span>{' '}
+                        دقيقة
                       </div>
                       {ord.priorityLevel && (
                         <span
@@ -466,15 +496,36 @@ export default function KitchenDisplayPage() {
                       {ord.actualPrepMinutes !== null &&
                         ord.actualPrepMinutes !== undefined && (
                           <span className="field-hint">
-                            الزمن الفعلي: {ord.actualPrepMinutes} د
+                            زمن التحضير الفعلي:{' '}
+                            {arabicCount(ord.actualPrepMinutes, {
+                              one: 'دقيقة',
+                              two: 'دقيقتان',
+                              few: 'دقائق',
+                              many: 'دقيقة',
+                            })}
                           </span>
                         )}
-                      <div className="field-hint">{ord.orderStatusLabelAr}</div>
+                      <span
+                        className={`badge ${
+                          ord.orderStatus === 'ready' ||
+                          ord.orderStatus === 'served' ||
+                          ord.orderStatus === 'completed'
+                            ? 'badge-success'
+                            : ord.orderStatus === 'preparing'
+                              ? 'badge-info'
+                              : ord.orderStatus === 'cancelled'
+                                ? 'badge-danger'
+                                : 'badge-warning'
+                        }`}
+                      >
+                        {ord.orderStatusLabelAr}
+                      </span>
                     </div>
                   </div>
 
                   <div className="inline-actions" style={{ gap: '0.35rem' }}>
-                    {ord.stationsPresent.map((st) => (
+                    {ord.stationsPresent.length === 1 &&
+                      ord.stationsPresent.map((st) => (
                       <span key={st} className="tag-chip">
                         {KITCHEN_STATION_LABELS_AR[st]}
                       </span>
@@ -510,12 +561,15 @@ export default function KitchenDisplayPage() {
                               }}
                             >
                               <span className="kds-item-qty">
-                                {item.quantity}×
+                                <span className="num">×{item.quantity}</span>
                               </span>
                               <div>
                                 <strong>{item.menuItemNameAr}</strong>
                                 <div className="field-hint">
-                                  {item.stationLabelAr} • {item.itemStatusLabelAr}
+                                  {ord.stationsPresent.length > 1
+                                    ? `${item.stationLabelAr} • `
+                                    : ''}
+                                  {item.itemStatusLabelAr}
                                 </div>
                                 {item.specialInstructions && (
                                   <div
@@ -546,7 +600,7 @@ export default function KitchenDisplayPage() {
                                       )
                                     }
                                   >
-                                    بدء
+                                    {itemBusy ? 'جارٍ…' : 'بدء'}
                                   </button>
                                 )}
                                 <button
@@ -557,7 +611,7 @@ export default function KitchenDisplayPage() {
                                     void runItemAction(ord.id, item.id, 'ready')
                                   }
                                 >
-                                  جاهز ✓
+                                  {itemBusy ? 'جارٍ…' : 'جاهز'}
                                 </button>
                               </div>
                             )}
@@ -571,9 +625,26 @@ export default function KitchenDisplayPage() {
                                   className={`kds-ing-chip kds-ing-chip--${ing.stockStatus}`}
                                 >
                                   <span>
-                                    {ing.nameAr}: {ing.quantityRequired}{' '}
-                                    {ing.unit}
+                                    {ing.nameAr}:{' '}
+                                    {formatQty(ing.quantityRequired, ing.unit)}
+                                    {item.quantity > 1 &&
+                                      ing.perPortionQuantity !== undefined && (
+                                        <span className="field-hint">
+                                          {' '}
+                                          (للحصة{' '}
+                                          {formatQty(
+                                            ing.perPortionQuantity,
+                                            ing.unit,
+                                          )}
+                                          )
+                                        </span>
+                                      )}
                                   </span>
+                                  {(item.itemStatus === 'pending' ||
+                                    item.itemStatus === 'preparing') &&
+                                    ['pending', 'confirmed', 'preparing'].includes(
+                                      ord.orderStatus,
+                                    ) && (
                                   <button
                                     type="button"
                                     title="إبلاغ فوري عن نفاد هذا المكون"
@@ -599,6 +670,7 @@ export default function KitchenDisplayPage() {
                                   >
                                     [إبلاغ نفاد]
                                   </button>
+                                  )}
                                 </span>
                               ))}
                             </div>
@@ -616,7 +688,7 @@ export default function KitchenDisplayPage() {
                         disabled={isBusy}
                         onClick={() => void runOrderAction(ord.id, 'confirm')}
                       >
-                        قبول وتأكيد
+                        {isBusy ? 'جارٍ التنفيذ…' : 'قبول وتأكيد'}
                       </button>
                     )}
 
@@ -630,7 +702,7 @@ export default function KitchenDisplayPage() {
                           void runOrderAction(ord.id, 'start_prep')
                         }
                       >
-                        {isBusy ? 'جارٍ التنفيذ…' : 'بدء التحضير (خصم المخزون)'}
+                        {isBusy ? 'جارٍ التنفيذ…' : 'بدء التحضير'}
                       </button>
                     )}
 
@@ -641,9 +713,11 @@ export default function KitchenDisplayPage() {
                         disabled={isBusy}
                         onClick={() => void runOrderAction(ord.id, 'ready')}
                       >
-                        {ord.allItemsReady
-                          ? 'تأكيد جاهزية الطلب بالكامل ✓'
-                          : 'وضع الطلب بحالة جاهز'}
+                        {isBusy
+                          ? 'جارٍ التنفيذ…'
+                          : ord.allItemsReady
+                            ? 'تأكيد جاهزية الطلب بالكامل'
+                            : 'وضع الطلب بحالة جاهز'}
                       </button>
                     )}
 
@@ -654,7 +728,7 @@ export default function KitchenDisplayPage() {
                         disabled={isBusy}
                         onClick={() => void runOrderAction(ord.id, 'serve')}
                       >
-                        تسليم للخدمة (Served)
+                        {isBusy ? 'جارٍ التنفيذ…' : 'تسليم للخدمة'}
                       </button>
                     )}
 

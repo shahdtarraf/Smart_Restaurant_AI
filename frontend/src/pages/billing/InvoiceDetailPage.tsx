@@ -1,9 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { CheckCircle2, Download, Eye, ExternalLink } from 'lucide-react'
 import BillingSubnav from '../../components/BillingSubnav'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../context/useAuth'
 import { useDomainRealtime } from '../../hooks/useDomainRealtime'
 import AppLink from '../../router/AppLink'
 import { ApiError } from '../../services/api'
+import { completeOrderApi } from '../../services/ordersService'
 import {
   fetchBillingSettingsApi,
   fetchInvoiceDetailApi,
@@ -19,6 +23,12 @@ import {
   type PaymentMethod,
   type PaymentRecord,
 } from '../../types/phase7'
+import {
+  arabicCount,
+  formatDateTime,
+  formatPercent,
+  formatRef,
+} from '../../utils/format'
 
 function makePaymentKey(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
@@ -30,6 +40,7 @@ export default function InvoiceDetailPage({
   invoiceId: string
 }) {
   const { user } = useAuth()
+  const toast = useToast()
   const isStaff =
     user?.role === 'receptionist' ||
     user?.role === 'manager' ||
@@ -40,8 +51,9 @@ export default function InvoiceDetailPage({
   const [settings, setSettings] = useState<BillingSettings | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isActing, setIsActing] = useState(false)
+  const [isCompletingOrder, setIsCompletingOrder] = useState(false)
+  const [confirmPayAmount, setConfirmPayAmount] = useState<number | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
 
   // نموذج تسجيل الدفع (دفع كامل أو جزئي + معالجة الفشل والبدائل)
@@ -141,7 +153,7 @@ export default function InvoiceDetailPage({
         return URL.createObjectURL(blob)
       })
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError
           ? err.message
           : 'تعذّر توليد ومعاينة ملف PDF للفاتورة',
@@ -153,7 +165,6 @@ export default function InvoiceDetailPage({
 
   const handleDownloadPdf = async () => {
     setLoadingPdf(true)
-    setErrorMsg(null)
     try {
       const blob = await fetchInvoicePdfBlobApi(invoiceId, true)
       const url = URL.createObjectURL(blob)
@@ -164,8 +175,9 @@ export default function InvoiceDetailPage({
       link.click()
       link.remove()
       setTimeout(() => URL.revokeObjectURL(url), 5000)
+      toast.success('تم تحميل ملف الفاتورة بصيغة PDF')
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر تحميل ملف PDF',
       )
     } finally {
@@ -173,25 +185,21 @@ export default function InvoiceDetailPage({
     }
   }
 
-  const handleRecordPayment = async (e: FormEvent) => {
+  const handleRecordPayment = (e: FormEvent) => {
     e.preventDefault()
     if (!invoice || isActing) return
     const amountNum = Number(payAmount)
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
-      setErrorMsg('يرجى إدخال مبلغ دفع صحيح أكبر من صفر')
+      toast.error('يرجى إدخال مبلغ دفع صحيح أكبر من صفر')
       return
     }
-    if (
-      !window.confirm(
-        `تأكيد تسجيل دفعة بمبلغ ${formatCurrencyAmount(amountNum, invoice.currencyCode)} على الفاتورة ${invoice.invoiceNumber}؟`,
-      )
-    ) {
-      return
-    }
+    setConfirmPayAmount(amountNum)
+  }
 
+  const executeRecordPayment = async () => {
+    if (!invoice || confirmPayAmount === null || isActing) return
+    const amountNum = confirmPayAmount
     setIsActing(true)
-    setErrorMsg(null)
-    setSuccessMsg(null)
     setFailedRecovery(null)
     try {
       const res = await recordPaymentApi({
@@ -207,6 +215,7 @@ export default function InvoiceDetailPage({
         idempotencyKey: payIdempotencyRef.current,
       })
       setInvoice(res.invoice)
+      setConfirmPayAmount(null)
       setPayRef('')
       setPayNotes('')
       setFailureReason('')
@@ -225,24 +234,50 @@ export default function InvoiceDetailPage({
             res.payment.failureReason ?? 'تعذّر إتمام عملية الدفع بهذه الوسيلة',
           alternatives: res.alternativeMethods ?? [],
         })
-        setErrorMsg(
-          `تم تسجيل محاولة دفع فاشلة (${res.payment.paymentMethodLabelAr}). يمكنك إعادة المحاولة أو اختيار طريقة دفع بديلة فوراً.`,
+        toast.warning(
+          `سُجّلت محاولة دفع فاشلة (${res.payment.paymentMethodLabelAr}). يمكنك إعادة المحاولة أو اختيار طريقة بديلة.`,
+        )
+      } else if (
+        res.invoice.paymentStatus === 'paid' &&
+        res.invoice.orderStatus !== 'completed'
+      ) {
+        toast.success(
+          'تم سداد الفاتورة بالكامل — يرجى إكمال وإغلاق الطلب المرتبط بها.',
         )
       } else {
-        setSuccessMsg(
-          `تم تسجيل الدفعة بنجاح (${res.payment.paymentMethodLabelAr}). الرصيد المتبقي الآن: ${formatCurrencyAmount(res.invoice.remainingBalance, res.invoice.currencyCode)}.`,
+        toast.success(
+          `تم تسجيل الدفعة بنجاح (${res.payment.paymentMethodLabelAr}). المتبقي: ${formatCurrencyAmount(res.invoice.remainingBalance, res.invoice.currencyCode)}.`,
         )
       }
       if (pdfBlobUrl) {
         void handleLoadPdfPreview()
       }
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر تسجيل الدفعة المالية',
       )
       payIdempotencyRef.current = makePaymentKey('pay')
+      setConfirmPayAmount(null)
     } finally {
       setIsActing(false)
+    }
+  }
+
+  const handleCompleteLinkedOrder = async () => {
+    if (!invoice || isCompletingOrder) return
+    setIsCompletingOrder(true)
+    try {
+      await completeOrderApi(invoice.orderId)
+      toast.success(`تم إكمال وإغلاق الطلب ${invoice.orderNumber} بنجاح`)
+      triggerRefresh()
+    } catch (err) {
+      toast.error(
+        err instanceof ApiError
+          ? err.message
+          : 'تعذّر إغلاق الطلب؛ افتح صفحة الطلب للتحقق من حالته الحالية',
+      )
+    } finally {
+      setIsCompletingOrder(false)
     }
   }
 
@@ -251,12 +286,10 @@ export default function InvoiceDetailPage({
     if (!refundTarget || isActing) return
     const amt = Number(refundAmount)
     if (!Number.isFinite(amt) || amt <= 0) {
-      setErrorMsg('مبلغ الاسترجاع غير صالح')
+      toast.error('مبلغ الاسترجاع غير صالح')
       return
     }
     setIsActing(true)
-    setErrorMsg(null)
-    setSuccessMsg(null)
     try {
       const res = await refundPaymentApi(refundTarget.id, {
         amount: amt,
@@ -267,12 +300,10 @@ export default function InvoiceDetailPage({
       setRefundTarget(null)
       setRefundReason('')
       refundIdempotencyRef.current = makePaymentKey('ref')
-      setSuccessMsg(
-        'تم تسجيل سجل استرجاع مالي مستقل ومرتبط بالدفعة الأصلية بنجاح.',
-      )
+      toast.success('تم تسجيل سجل الاسترجاع المالي بنجاح')
       if (pdfBlobUrl) void handleLoadPdfPreview()
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر تنفيذ الاسترجاع المالي',
       )
       refundIdempotencyRef.current = makePaymentKey('ref')
@@ -285,19 +316,15 @@ export default function InvoiceDetailPage({
     e.preventDefault()
     if (!invoice || isActing) return
     setIsActing(true)
-    setErrorMsg(null)
-    setSuccessMsg(null)
     try {
       const updated = await voidInvoiceApi(invoice.id, voidReason.trim())
       setInvoice(updated)
       setShowVoidModal(false)
       setVoidReason('')
-      setSuccessMsg(
-        'تم الإلغاء المحاسبي (Void) للفاتورة مع الاحتفاظ بسجلها التاريخي.',
-      )
+      toast.success('تم الإلغاء المحاسبي للفاتورة مع الاحتفاظ بسجلها التاريخي')
       if (pdfBlobUrl) void handleLoadPdfPreview()
     } catch (err) {
-      setErrorMsg(
+      toast.error(
         err instanceof ApiError ? err.message : 'تعذّر إلغاء الفاتورة',
       )
     } finally {
@@ -312,6 +339,17 @@ export default function InvoiceDetailPage({
     invoice.invoiceStatus !== 'refunded' &&
     invoice.remainingBalance > 0
 
+  const hasTax = Boolean(
+    invoice && (invoice.taxRatePct > 0 || invoice.taxAmount > 0),
+  )
+  const needsOrderCompletion = Boolean(
+    isStaff &&
+      invoice &&
+      invoice.paymentStatus === 'paid' &&
+      invoice.orderStatus !== 'completed' &&
+      invoice.orderStatus !== 'cancelled',
+  )
+
   return (
     <div className="workspace-container" dir="rtl">
       <BillingSubnav />
@@ -320,30 +358,30 @@ export default function InvoiceDetailPage({
         <div className="surface-header">
           <div>
             <h1>
-              {invoice ? `فاتورة رقم: ${invoice.invoiceNumber}` : 'تفاصيل الفاتورة'}
+              {invoice
+                ? `${hasTax ? 'فاتورة ضريبية' : 'فاتورة'} رقم ${formatRef(invoice.invoiceNumber)}`
+                : 'تفاصيل الفاتورة'}
             </h1>
             {invoice && (
               <p className="muted-text" style={{ marginBottom: 0 }}>
                 مرتبطة بالطلب{' '}
                 <AppLink to={`/orders/${invoice.orderId}`}>
-                  <strong className="ltr-input">{invoice.orderNumber}</strong>
+                  <strong className="nowrap">{formatRef(invoice.orderNumber)}</strong>
                 </AppLink>{' '}
                 • تاريخ الإصدار:{' '}
-                {new Date(invoice.issuedAt).toLocaleString('ar-SY', {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-                })}
+                <span className="nowrap">{formatDateTime(invoice.issuedAt)}</span>
               </p>
             )}
           </div>
-          <div className="inline-controls">
+          <div className="inline-actions">
             <button
               type="button"
-              className="btn btn-sm btn-primary"
+              className={`btn btn-sm btn-primary ${loadingPdf ? 'is-loading' : ''}`}
               disabled={loadingPdf || !invoice}
               onClick={() => void handleLoadPdfPreview()}
             >
-              {loadingPdf ? 'جارٍ توليد PDF…' : 'معاينة فاتورة PDF العربية'}
+              <Eye size={15} aria-hidden="true" />
+              معاينة PDF
             </button>
             <button
               type="button"
@@ -351,6 +389,7 @@ export default function InvoiceDetailPage({
               disabled={loadingPdf || !invoice}
               onClick={() => void handleDownloadPdf()}
             >
+              <Download size={15} aria-hidden="true" />
               تحميل PDF
             </button>
             {isManager &&
@@ -363,7 +402,7 @@ export default function InvoiceDetailPage({
                   className="btn btn-sm btn-danger-outline"
                   onClick={() => setShowVoidModal(true)}
                 >
-                  إلغاء محاسبي (Void)
+                  إلغاء الفاتورة
                 </button>
               )}
             <AppLink to="/billing" className="btn btn-sm btn-outline">
@@ -377,22 +416,59 @@ export default function InvoiceDetailPage({
             {errorMsg}
           </div>
         )}
-        {successMsg && (
-          <div className="alert-banner alert-success" role="status">
-            {successMsg}
-          </div>
-        )}
 
         {isLoading && !invoice ? (
-          <p className="muted-text">جارٍ تحميل المستند المالي…</p>
+          <p className="muted-text">جارٍ تحميل الفاتورة…</p>
         ) : (
           invoice && (
             <>
               {invoice.voidReason && (
                 <div className="alert-banner alert-error">
-                  <strong>هذه الفاتورة ملغاة محاسبياً (Voided):</strong>{' '}
-                  {invoice.voidReason}
-                  {invoice.voidedByName ? ` — بواسطة ${invoice.voidedByName}` : ''}
+                  <strong>هذه الفاتورة ملغاة:</strong> {invoice.voidReason}
+                  {isStaff && invoice.voidedByName
+                    ? ` — بواسطة ${invoice.voidedByName}`
+                    : ''}
+                </div>
+              )}
+
+              {needsOrderCompletion && (
+                <div
+                  className="alert-banner alert-success"
+                  role="status"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.85rem',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <CheckCircle2 size={20} aria-hidden="true" />
+                    <div>
+                      <strong>تم سداد الفاتورة بالكامل!</strong>{' '}
+                      الطلب المرتبط ({formatRef(invoice.orderNumber)}) لم يُغلق بعد — يُرجى إكماله لإغلاق دورة الخدمة وتحرير الطاولة.
+                    </div>
+                  </div>
+                  <div className="inline-actions">
+                    {invoice.orderStatus === 'served' && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm btn-success ${isCompletingOrder ? 'is-loading' : ''}`}
+                        disabled={isCompletingOrder}
+                        onClick={() => void handleCompleteLinkedOrder()}
+                      >
+                        إكمال وإغلاق الطلب الآن
+                      </button>
+                    )}
+                    <AppLink
+                      to={`/orders/${invoice.orderId}`}
+                      className="btn btn-sm btn-outline"
+                    >
+                      <ExternalLink size={15} aria-hidden="true" />
+                      فتح صفحة الطلب
+                    </AppLink>
+                  </div>
                 </div>
               )}
 
@@ -410,16 +486,16 @@ export default function InvoiceDetailPage({
                     {invoice.discountAmount > 0
                       ? ` • خصم: ${formatCurrencyAmount(invoice.discountAmount, invoice.currencyCode)}`
                       : ''}
-                    {invoice.taxAmount > 0
-                      ? ` • ضريبة (${invoice.taxRatePct}%): ${formatCurrencyAmount(invoice.taxAmount, invoice.currencyCode)}`
+                    {hasTax
+                      ? ` • ضريبة (${formatPercent(invoice.taxRatePct)}): ${formatCurrencyAmount(invoice.taxAmount, invoice.currencyCode)}`
                       : ''}
                   </span>
                 </div>
                 <div className="kpi-card">
-                  <span className="kpi-label">إجمالي المدفوع (صافي)</span>
+                  <span className="kpi-label">إجمالي المدفوع</span>
                   <span
                     className="kpi-value"
-                    style={{ fontSize: '1.3rem', color: '#166534' }}
+                    style={{ fontSize: '1.3rem', color: 'var(--success)' }}
                   >
                     {formatCurrencyAmount(
                       invoice.netPaidAmount,
@@ -427,19 +503,21 @@ export default function InvoiceDetailPage({
                     )}
                   </span>
                   {invoice.refundedAmount > 0 && (
-                    <span className="kpi-sub" style={{ color: '#dc2626' }}>
+                    <span className="kpi-sub" style={{ color: 'var(--danger)' }}>
                       مسترد: {formatCurrencyAmount(invoice.refundedAmount, invoice.currencyCode)}
                     </span>
                   )}
                 </div>
                 <div className="kpi-card">
-                  <span className="kpi-label">الرصيد المتبقي المستحق</span>
+                  <span className="kpi-label">الرصيد المتبقي</span>
                   <span
                     className="kpi-value"
                     style={{
                       fontSize: '1.3rem',
                       color:
-                        invoice.remainingBalance > 0 ? '#b45309' : '#166534',
+                        invoice.remainingBalance > 0
+                          ? 'var(--warning)'
+                          : 'var(--success)',
                     }}
                   >
                     {formatCurrencyAmount(
@@ -449,7 +527,7 @@ export default function InvoiceDetailPage({
                   </span>
                 </div>
                 <div className="kpi-card">
-                  <span className="kpi-label">حالة الفاتورة والسداد</span>
+                  <span className="kpi-label">حالة السداد</span>
                   <span className="kpi-value" style={{ fontSize: '1.15rem' }}>
                     <span className={`p7-pill p7-status-${invoice.paymentStatus}`}>
                       {invoice.paymentStatusLabelAr}
@@ -461,29 +539,33 @@ export default function InvoiceDetailPage({
                 </div>
               </div>
 
-              {/* المستند الرسمي (Snapshot) */}
+              {/* تفاصيل الفاتورة */}
               <div className="invoice-document-sheet" style={{ marginBottom: '1rem' }}>
                 <div className="inventory-split-grid" style={{ marginBottom: '0.9rem' }}>
                   <div>
-                    <strong>{invoice.restaurant.nameAr}</strong> (
-                    {invoice.restaurant.nameEn})
+                    <strong>{invoice.restaurant.nameAr}</strong>
+                    {invoice.restaurant.nameEn && (
+                      <span className="muted-text"> ({invoice.restaurant.nameEn})</span>
+                    )}
                     <div className="field-hint">{invoice.restaurant.addressAr}</div>
-                    <div className="field-hint ltr-input">
-                      {invoice.restaurant.phone}
-                      {invoice.restaurant.taxNumber
-                        ? ` | Tax: ${invoice.restaurant.taxNumber}`
+                    <div className="field-hint nowrap">
+                      <span className="num">{invoice.restaurant.phone}</span>
+                      {hasTax && invoice.restaurant.taxNumber
+                        ? ` • الرقم الضريبي: ${formatRef(invoice.restaurant.taxNumber)}`
                         : ''}
                     </div>
                   </div>
                   <div>
-                    <strong>بيانات الزبون (Snapshot):</strong> {invoice.customer.name}
-                    <div className="field-hint ltr-input">
-                      {invoice.customer.phone ?? '—'}{' '}
-                      {invoice.customer.email ? `• ${invoice.customer.email}` : ''}
-                    </div>
+                    <strong>الزبون:</strong> {invoice.customer.name}
                     <div className="field-hint">
-                      أُصدرت بواسطة: {invoice.issuedByName ?? 'النظام'}
+                      <span className="num">{invoice.customer.phone ?? '—'}</span>
+                      {invoice.customer.email ? ` • ${invoice.customer.email}` : ''}
                     </div>
+                    {isStaff && (
+                      <div className="field-hint">
+                        أُصدرت بواسطة: {invoice.issuedByName ?? 'النظام'}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -491,8 +573,8 @@ export default function InvoiceDetailPage({
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>الصنف (Snapshot وقت الإصدار)</th>
-                        <th>الرمز</th>
+                        <th>الصنف</th>
+                        {isStaff && <th>الرمز</th>}
                         <th>الكمية</th>
                         <th>سعر الوحدة</th>
                         <th>الإجمالي</th>
@@ -507,15 +589,15 @@ export default function InvoiceDetailPage({
                               <div className="field-hint">{item.nameEn}</div>
                             )}
                           </td>
-                          <td className="ltr-input">{item.sku}</td>
-                          <td>{item.quantity}</td>
-                          <td>
+                          {isStaff && <td className="nowrap">{formatRef(item.sku)}</td>}
+                          <td className="num">{item.quantity}</td>
+                          <td className="nowrap">
                             {formatCurrencyAmount(
                               item.unitPrice,
                               invoice.currencyCode,
                             )}
                           </td>
-                          <td>
+                          <td className="nowrap">
                             <strong>
                               {formatCurrencyAmount(
                                 item.lineTotal,
@@ -530,11 +612,10 @@ export default function InvoiceDetailPage({
                 </div>
               </div>
 
-              {settings?.gatewayStatus === 'internal_pos_only' && (
+              {isStaff && settings?.gatewayStatus === 'internal_pos_only' && (
                 <div className="alert-banner alert-info" role="note">
-                  <strong>وضع الفوترة والدفع الحالي (نقطة بيع داخلية POS):</strong>{' '}
-                  {settings.externalGatewayNoteAr ??
-                    'تُسجَّل المدفوعات النقدية والبطاقة والتحويلات داخلياً في دفتر الفواتير دون ربط ببوابة دفع إلكتروني خارجية.'}
+                  <strong>نقطة البيع الداخلية:</strong>{' '}
+                  تُسجَّل المدفوعات النقدية والبطاقة والتحويلات مباشرةً ضمن سجل الفواتير.
                 </div>
               )}
 
@@ -687,14 +768,12 @@ export default function InvoiceDetailPage({
                   <div className="form-actions" style={{ marginTop: '0.8rem' }}>
                     <button
                       type="submit"
-                      className={`btn ${recordAsFailed ? 'btn-danger' : 'btn-primary'}`}
+                      className={`btn ${recordAsFailed ? 'btn-danger' : 'btn-primary'} ${isActing ? 'is-loading' : ''}`}
                       disabled={isActing}
                     >
-                      {isActing
-                        ? 'جارٍ التسجيل الذري…'
-                        : recordAsFailed
-                          ? 'توثيق محاولة الدفع الفاشلة'
-                          : 'تأكيد وتسجيل الدفعة'}
+                      {recordAsFailed
+                        ? 'توثيق محاولة الدفع الفاشلة'
+                        : 'تأكيد وتسجيل الدفعة'}
                     </button>
                   </div>
                 </form>
@@ -702,7 +781,16 @@ export default function InvoiceDetailPage({
 
               {/* سجل الدفعات والاسترجاعات */}
               <div style={{ marginBottom: '1rem' }}>
-                <h2>سجل الدفعات والاسترجاعات ({invoice.payments.length})</h2>
+                <h2>
+                  {isStaff ? 'سجل الدفعات والاسترجاعات' : 'المدفوعات المسجلة'} (
+                  {arabicCount(invoice.payments.length, {
+                    one: 'عملية',
+                    two: 'عمليتان',
+                    few: 'عمليات',
+                    many: 'عملية',
+                  })}
+                  )
+                </h2>
                 {invoice.payments.length === 0 ? (
                   <p className="muted-text">لا توجد دفعات مسجلة لهذه الفاتورة بعد.</p>
                 ) : (
@@ -710,12 +798,12 @@ export default function InvoiceDetailPage({
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>المحاولة</th>
+                          {isStaff && <th>المحاولة</th>}
                           <th>المبلغ</th>
                           <th>الطريقة</th>
                           <th>الحالة</th>
                           <th>المرجع والملاحظات</th>
-                          <th>المستلم</th>
+                          {isStaff && <th>المستلم</th>}
                           <th>التاريخ</th>
                           {isManager && <th>استرجاع</th>}
                         </tr>
@@ -723,14 +811,17 @@ export default function InvoiceDetailPage({
                       <tbody>
                         {invoice.payments.map((p) => (
                           <tr key={p.id}>
-                            <td>#{p.attemptNumber}</td>
+                            {isStaff && <td className="num">{p.attemptNumber}</td>}
                             <td
+                              className="nowrap"
                               style={{
                                 fontWeight: 700,
-                                color: p.isRefund ? '#dc2626' : '#166534',
+                                color: p.isRefund
+                                  ? 'var(--danger)'
+                                  : 'var(--success)',
                               }}
                             >
-                              {p.isRefund ? '-' : ''}
+                              {p.isRefund ? '−' : ''}
                               {formatCurrencyAmount(
                                 p.amount,
                                 invoice.currencyCode,
@@ -743,18 +834,21 @@ export default function InvoiceDetailPage({
                               </span>
                             </td>
                             <td>
-                              <div className="ltr-input">{p.reference ?? '—'}</div>
-                              {p.notes && <div className="field-hint">{p.notes}</div>}
+                              <div className="nowrap">
+                                {p.reference && p.reference.trim() !== ''
+                                  ? formatRef(p.reference)
+                                  : '—'}
+                              </div>
+                              {isStaff && p.notes && (
+                                <div className="field-hint">{p.notes}</div>
+                              )}
                               {p.failureReason && (
                                 <div className="field-hint">{p.failureReason}</div>
                               )}
                             </td>
-                            <td>{p.processedByName ?? '—'}</td>
-                            <td>
-                              {new Date(p.paidAt ?? p.createdAt).toLocaleString(
-                                'ar-SY',
-                                { dateStyle: 'short', timeStyle: 'short' },
-                              )}
+                            {isStaff && <td>{p.processedByName ?? '—'}</td>}
+                            <td className="nowrap">
+                              {formatDateTime(p.paidAt ?? p.createdAt)}
                             </td>
                             {isManager && (
                               <td>
@@ -792,7 +886,7 @@ export default function InvoiceDetailPage({
               {pdfBlobUrl && (
                 <div style={{ marginBottom: '1rem' }}>
                   <div className="surface-header">
-                    <h2>معاينة ملف الفاتورة (PDF عربي RTL)</h2>
+                    <h2>معاينة الفاتورة (PDF)</h2>
                     <button
                       type="button"
                       className="btn btn-sm btn-outline"
@@ -812,28 +906,54 @@ export default function InvoiceDetailPage({
                 </div>
               )}
 
-              {/* السجل التدقيقي المالي */}
-              <div>
-                <h3>السجل التدقيقي المالي ({invoice.auditEvents.length})</h3>
-                <div className="alert-list-stack">
-                  {invoice.auditEvents.map((ev) => (
-                    <div key={ev.id} className="inventory-alert-card">
-                      <div>
-                        <strong>{ev.titleAr}</strong>
-                        <div className="field-hint">{ev.messageAr}</div>
-                        <div className="field-hint">
-                          {new Date(ev.createdAt).toLocaleString('ar-SY')}
-                          {ev.actorName ? ` • ${ev.actorName}` : ''}
+              {/* السجل التدقيقي المالي (للموظفين فقط — مرتب من الأحدث إلى الأقدم) */}
+              {isStaff && (
+                <div>
+                  <h3>
+                    السجل المالي ({arabicCount(invoice.auditEvents.length, {
+                      one: 'حدث',
+                      two: 'حدثان',
+                      few: 'أحداث',
+                      many: 'حدثاً',
+                    })})
+                  </h3>
+                  <div className="alert-list-stack">
+                    {invoice.auditEvents.map((ev) => (
+                      <div key={ev.id} className="inventory-alert-card">
+                        <div>
+                          <strong>{ev.titleAr}</strong>
+                          <div className="field-hint">{ev.messageAr}</div>
+                          <div className="field-hint nowrap">
+                            {formatDateTime(ev.createdAt)}
+                            {ev.actorName ? ` • ${ev.actorName}` : ''}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </>
           )
         )}
       </section>
+
+      <ConfirmDialog
+        open={confirmPayAmount !== null && Boolean(invoice)}
+        title={recordAsFailed ? 'تأكيد توثيق محاولة دفع فاشلة' : 'تأكيد تسجيل الدفعة'}
+        message={
+          invoice && confirmPayAmount !== null
+            ? recordAsFailed
+              ? `هل تريد توثيق محاولة دفع فاشلة بمبلغ ${formatCurrencyAmount(confirmPayAmount, invoice.currencyCode)} على الفاتورة ${invoice.invoiceNumber}؟`
+              : `تأكيد تسجيل دفعة بمبلغ ${formatCurrencyAmount(confirmPayAmount, invoice.currencyCode)} على الفاتورة ${invoice.invoiceNumber}؟`
+            : ''
+        }
+        confirmLabel={recordAsFailed ? 'توثيق الفشل' : 'تأكيد التسجيل'}
+        danger={recordAsFailed}
+        isSubmitting={isActing}
+        onConfirm={() => void executeRecordPayment()}
+        onCancel={() => setConfirmPayAmount(null)}
+      />
 
       {/* نافذة الاسترجاع المالي */}
       {refundTarget && isManager && invoice && (

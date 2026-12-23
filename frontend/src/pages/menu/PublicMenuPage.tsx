@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Clock, Flame, Sparkles } from 'lucide-react'
 import { StarRatingDisplay } from '../../components/ui/StarRating'
+import { useToast } from '../../components/ui/Toast'
 import { useAuth } from '../../context/useAuth'
 import AppLink from '../../router/AppLink'
 import { navigateTo } from '../../router/navigation'
@@ -21,6 +23,7 @@ import { formatCurrencyAmount } from '../../types/phase7'
 
 export default function PublicMenuPage() {
   const { user } = useAuth()
+  const toast = useToast()
   const canOrder =
     user?.role === 'customer' ||
     user?.role === 'receptionist' ||
@@ -167,7 +170,9 @@ export default function PublicMenuPage() {
       prepTimeMinutes: item.prepTimeMinutes,
     })
     setCartCount(next.reduce((sum, x) => sum + x.quantity, 0))
-    setCartToast(`تمت إضافة "${item.nameAr}" إلى السلة.`)
+    const msg = `تمت إضافة "${item.nameAr}" إلى السلة.`
+    setCartToast(msg)
+    toast.success(msg)
 
     if (user && recMeta) {
       void recommendationsApi
@@ -241,10 +246,25 @@ export default function PublicMenuPage() {
         <section className="surface-card">
           <div className="surface-header" style={{ marginBottom: '0.85rem' }}>
             <div>
-              <h2 style={{ margin: 0 }}>
-                {recs.mode === 'personalized'
-                  ? 'مقترح خصيصاً لك ★'
-                  : 'الأكثر طلباً لدى ضيوفنا ★'}
+              <h2
+                style={{
+                  margin: 0,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                }}
+              >
+                {recs.mode === 'personalized' ? (
+                  <>
+                    <Sparkles size={18} strokeWidth={2} color="var(--gold-500)" aria-hidden="true" />
+                    مقترح خصيصاً لك
+                  </>
+                ) : (
+                  <>
+                    <Flame size={18} strokeWidth={2} color="var(--gold-500)" aria-hidden="true" />
+                    الأكثر طلباً لدى ضيوفنا
+                  </>
+                )}
               </h2>
               <p className="muted-text" style={{ margin: 0, fontSize: '0.85rem' }}>
                 {recs.mode === 'personalized'
@@ -487,8 +507,17 @@ export default function PublicMenuPage() {
                     )}
 
                     <div className="dish-meta-row">
-                      <span>⏱ {item.prepTimeMinutes} دقيقة</span>
-                      {item.calories !== null && (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.28rem',
+                        }}
+                      >
+                        <Clock size={14} strokeWidth={1.9} aria-hidden="true" />
+                        {item.prepTimeMinutes} دقيقة
+                      </span>
+                      {item.calories !== null && item.calories > 0 && (
                         <span>• {item.calories} سعرة</span>
                       )}
                       <StarRatingDisplay
