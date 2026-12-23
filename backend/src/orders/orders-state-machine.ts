@@ -226,7 +226,8 @@ export function computeOrderSlaMetrics(params: {
   delayMinutes: number;
   slaStatus: SlaStatus;
 } {
-  const startIso = params.prepStartedAt ?? params.placedAt;
+  // الساعة أحادية الاتجاه: تبدأ دائماً من وقت إنشاء الطلب ولا تُصفَّر عند بدء التحضير.
+  const startIso = params.placedAt;
   const startMs = Date.parse(startIso);
   const nowMs = params.nowMs ?? Date.now();
 

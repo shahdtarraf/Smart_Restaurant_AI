@@ -186,4 +186,32 @@ describe('Orders State Machine, Kitchen Station Routing & SLA Metrics', () => {
     expect(completed.delayMinutes).toBe(0);
     expect(completed.slaStatus).toBe('on_time');
   });
+
+  it('لا يُصفَّر زمن SLA عند الانتقال من مؤكد إلى قيد التحضير (ساعة أحادية الاتجاه)', () => {
+    const baseMs = Date.parse('2026-12-19T12:00:00.000Z');
+    const common = {
+      placedAt: '2026-12-19T12:00:00.000Z',
+      readyAt: null,
+      completedAt: null,
+      cancelledAt: null,
+      estimatedPrepMinutes: 20,
+      warningThresholdPct: 80,
+      criticalDelayMinutes: 5,
+      nowMs: baseMs + 25 * 60_000,
+    };
+    const confirmed = computeOrderSlaMetrics({
+      ...common,
+      prepStartedAt: null,
+      orderStatus: 'confirmed',
+    });
+    const preparing = computeOrderSlaMetrics({
+      ...common,
+      prepStartedAt: '2026-12-19T12:24:00.000Z',
+      orderStatus: 'preparing',
+    });
+    expect(confirmed.elapsedMinutes).toBe(25);
+    expect(preparing.elapsedMinutes).toBe(25);
+    expect(preparing.delayMinutes).toBe(5);
+    expect(preparing.slaStatus).toBe('delayed');
+  });
 });

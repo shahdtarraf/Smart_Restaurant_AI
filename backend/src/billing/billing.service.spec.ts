@@ -215,4 +215,32 @@ describe('BillingService', () => {
       service.getInvoiceBalance(recActor, sampleInvoice.id),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
+
+  it('يبث حدث invoice_created مرة واحدة فقط ولا يكرره عند إعادة المحاولة (idempotent replay)', async () => {
+    const createInvoiceAtomic = vi
+      .fn()
+      .mockResolvedValueOnce({ ...sampleInvoice, createdNew: true })
+      .mockResolvedValueOnce({ ...sampleInvoice, createdNew: false });
+    const { service, publishMock } = makeService({ createInvoiceAtomic });
+
+    await service.createInvoice(recActor, {
+      orderId: sampleInvoice.orderId,
+      idempotencyKey: 'idem-inv-0001',
+    });
+    expect(publishMock).toHaveBeenCalledTimes(1);
+    expect(publishMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        domain: 'billing',
+        eventType: 'invoice_created',
+        entityId: sampleInvoice.id,
+      }),
+    );
+
+    publishMock.mockClear();
+    await service.createInvoice(recActor, {
+      orderId: sampleInvoice.orderId,
+      idempotencyKey: 'idem-inv-0001',
+    });
+    expect(publishMock).not.toHaveBeenCalled();
+  });
 });

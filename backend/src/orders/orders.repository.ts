@@ -2393,7 +2393,11 @@ export class PgOrdersRepository implements OrdersRepository {
           preparedByName: mapped.preparedByName,
           startedAt: mapped.startedAt,
           readyAt: mapped.readyAt,
-          ingredients: ingredientsByMenuItem.get(mapped.menuItemId) ?? [],
+          ingredients: (ingredientsByMenuItem.get(mapped.menuItemId) ?? []).map((ing) => ({
+            ...ing,
+            perPortionQuantity: ing.quantityRequired,
+            quantityRequired: Math.round(ing.quantityRequired * mapped.quantity * 10000) / 10000,
+          })),
         });
         itemsByOrder.set(row.order_id, list);
       }
@@ -2659,7 +2663,7 @@ export class PgOrdersRepository implements OrdersRepository {
           o.estimated_prep_minutes,
           GREATEST(
             0,
-            FLOOR(EXTRACT(EPOCH FROM (clock_timestamp() - COALESCE(o.prep_started_at, o.placed_at))) / 60.0) - o.estimated_prep_minutes
+            FLOOR(EXTRACT(EPOCH FROM (clock_timestamp() - o.placed_at)) / 60.0) - o.estimated_prep_minutes
           )::integer AS delay_minutes
         FROM public.orders o
         WHERE o.id = ANY($1::uuid[])

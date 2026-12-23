@@ -140,7 +140,7 @@ export class ReportExportGenerator {
       // الترويسة
       doc
         .roundedRect(pageLeft, 34, pageWidth, 74, 8)
-        .fill('#0f766e');
+        .fill('#0b3d2e');
 
       drawRtlText(report.restaurantNameAr, pageLeft + 14, 44, pageWidth - 28, {
         font: 'ArBold',
@@ -150,7 +150,7 @@ export class ReportExportGenerator {
       drawRtlText(report.titleAr, pageLeft + 14, 65, pageWidth - 28, {
         font: 'ArBold',
         size: 11.5,
-        color: '#ccfbf1',
+        color: '#e6d5a8',
       });
 
       const genDate = new Date(report.generatedAt);
@@ -215,7 +215,7 @@ export class ReportExportGenerator {
         drawRtlText(section.titleAr, pageLeft, y, pageWidth, {
           font: 'ArBold',
           size: 11,
-          color: '#115e59',
+          color: '#0b3d2e',
         });
         y += 18;
 
@@ -224,7 +224,7 @@ export class ReportExportGenerator {
         const headerH = 22;
 
         const drawTableHeader = () => {
-          doc.rect(pageLeft, y, pageWidth, headerH).fill('#0f766e');
+          doc.rect(pageLeft, y, pageWidth, headerH).fill('#0b3d2e');
           for (let c = 0; c < section.columns.length; c++) {
             const colX = pageLeft + pageWidth - (c + 1) * colW;
             drawRtlText(

@@ -175,12 +175,12 @@ export class BillingService {
 
     // إذا كان الطلب جاهزاً أو مُسلّماً أو مكتملاً، نُصدر الفاتورة الإلكترونية تلقائياً للزبون
     if (['ready', 'served', 'completed'].includes(order.orderStatus)) {
-      const created = await this.createInvoice(actor, {
+      const { invoice: created, createdNew } = await this.issueInvoice(actor, {
         orderId: dto.orderId,
         notes: dto.notes ?? `طلب حساب من الزبون (وسيلة الدفع المفضلة: ${preferredLabel})`,
         idempotencyKey: `request-bill:${dto.orderId}`,
       });
-      if (this.notifications) {
+      if (createdNew && this.notifications) {
         const notifSvc = this.notifications;
         void notifSvc.notifySafely(() =>
           notifSvc.dispatchToRoles({
@@ -243,12 +243,28 @@ export class BillingService {
     actor: AuthenticatedUser,
     dto: CreateInvoiceDto,
   ): Promise<InvoiceDetailDto> {
+    return (await this.issueInvoice(actor, dto)).invoice;
+  }
+
+  /**
+   * إصدار فاتورة مع بثّ أحداث الإصدار مرة واحدة فقط لكل فاتورة:
+   * إعادة تنفيذ الطلب نفسه (idempotent replay) تُعيد الفاتورة القائمة دون أي أحداث جديدة.
+   */
+  private async issueInvoice(
+    actor: AuthenticatedUser,
+    dto: CreateInvoiceDto,
+  ): Promise<{ invoice: InvoiceDetailDto; createdNew: boolean }> {
     const policy = this.getPolicyConfig();
-    const created = await this.billingRepo.createInvoiceAtomic({
-      actor,
-      dto,
-      policy,
-    });
+    const { createdNew: createdFlag, ...created } =
+      await this.billingRepo.createInvoiceAtomic({
+        actor,
+        dto,
+        policy,
+      });
+    const createdNew = createdFlag !== false;
+    if (!createdNew) {
+      return { invoice: created, createdNew: false };
+    }
     await this.realtime.publish({
       domain: 'billing',
       eventType: 'invoice_created',
@@ -289,7 +305,7 @@ export class BillingService {
         currencyCode: created.currencyCode,
       },
     });
-    return created;
+    return { invoice: created, createdNew: true };
   }
 
   async listInvoices(

@@ -78,7 +78,7 @@ export interface BillingRepository {
     actor: AuthenticatedUser;
     dto: CreateInvoiceDto;
     policy: BillingPolicyConfig;
-  }): Promise<InvoiceDetailDto>;
+  }): Promise<InvoiceDetailDto & { createdNew?: boolean }>;
   listInvoices(params: {
     actor: AuthenticatedUser;
     query: ListInvoicesQueryDto;
@@ -474,6 +474,8 @@ export class PgBillingRepository implements BillingRepository {
         params.entityType,
         params.entityId,
         JSON.stringify({
+          recordKind: 'audit_only',
+          auditTrail: true,
           eventType: params.eventType,
           actorId: params.actor.id,
           actorName: params.actor.fullName,
@@ -855,7 +857,7 @@ export class PgBillingRepository implements BillingRepository {
     if (!header) return null;
 
     const paymentsRes = await client.query<PaymentJoinRow>(
-      `${PAYMENT_SELECT_SQL} WHERE p.invoice_id = $1 ORDER BY p.created_at ASC, p.attempt_number ASC`,
+      `${PAYMENT_SELECT_SQL} WHERE p.invoice_id = $1 ORDER BY p.created_at DESC, p.attempt_number DESC, p.id DESC`,
       [invoiceId],
     );
     const auditRes = await client.query<{
@@ -876,7 +878,8 @@ export class PgBillingRepository implements BillingRepository {
         FROM public.notifications
         WHERE related_entity_type = 'invoice'
           AND related_entity_id = $1
-        ORDER BY created_at ASC
+          AND payload ? 'eventType'
+        ORDER BY created_at DESC, id DESC
       `,
       [invoiceId],
     );
@@ -887,10 +890,14 @@ export class PgBillingRepository implements BillingRepository {
     let voidedByName: string | null = null;
 
     for (const ev of auditRes.rows) {
-      if (ev.payload?.eventType === 'invoice_created' && ev.payload.snapshot) {
+      if (
+        !snapshot &&
+        ev.payload?.eventType === 'invoice_created' &&
+        ev.payload.snapshot
+      ) {
         snapshot = ev.payload.snapshot;
       }
-      if (ev.payload?.eventType === 'invoice_voided') {
+      if (!voidReason && ev.payload?.eventType === 'invoice_voided') {
         voidReason = ev.payload.voidReason ?? ev.message_ar;
         voidedAt = toIso(ev.created_at);
         voidedByName = ev.payload.actorName ?? null;
@@ -1032,10 +1039,11 @@ export class PgBillingRepository implements BillingRepository {
     actor: AuthenticatedUser;
     dto: CreateInvoiceDto;
     policy: BillingPolicyConfig;
-  }): Promise<InvoiceDetailDto> {
+  }): Promise<InvoiceDetailDto & { createdNew?: boolean }> {
     const { actor, dto, policy } = params;
 
     let invoiceId = '';
+    let createdNew = false;
     const maxAttempts = 3;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
@@ -1050,6 +1058,7 @@ export class PgBillingRepository implements BillingRepository {
           }),
         );
         invoiceId = res.invoiceId;
+        createdNew = res.createdNew;
         break;
       } catch (err) {
         const pgErr = err as { code?: string; constraint?: string };
@@ -1080,7 +1089,7 @@ export class PgBillingRepository implements BillingRepository {
       policy,
     );
     if (!detail) throw new Error('Created invoice disappeared after commit');
-    return detail;
+    return { ...detail, createdNew };
   }
 
   async listInvoices(params: {
@@ -1170,7 +1179,7 @@ export class PgBillingRepository implements BillingRepository {
         `
           ${INVOICE_SUMMARY_SELECT_SQL}
           ${whereClause}
-          ORDER BY inv.issued_at DESC, inv.created_at DESC
+          ORDER BY inv.issued_at DESC, inv.created_at DESC, inv.id DESC
           LIMIT $${values.length - 1} OFFSET $${values.length}
         `,
         values,
@@ -2075,7 +2084,7 @@ export class PgBillingRepository implements BillingRepository {
         `
           ${PAYMENT_SELECT_SQL}
           ${whereClause}
-          ORDER BY p.created_at DESC, p.attempt_number DESC
+          ORDER BY p.created_at DESC, p.attempt_number DESC, p.id DESC
           LIMIT $${values.length - 1} OFFSET $${values.length}
         `,
         values,

@@ -153,4 +153,27 @@ describe('arabic-rtl-text & InvoicePdfGenerator', () => {
     expect(pdfBuffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     expect(pdfBuffer.includes(Buffer.from('%%EOF'))).toBe(true);
   });
+
+  it('يولّد فاتورة صالحة عند ضريبة 0% ودفعة بلا مرجع خارجي دون أخطاء', async () => {
+    const generator = new InvoicePdfGenerator();
+    const zeroTaxInvoice: InvoiceDetailDto = {
+      ...sampleInvoice,
+      discountAmount: 0,
+      taxRatePct: 0,
+      taxAmount: 0,
+      totalAmount: 100_000,
+      payments: [
+        {
+          ...sampleInvoice.payments[0],
+          reference: null,
+        },
+      ],
+    };
+    const pdfBuffer = await generator.generate(zeroTaxInvoice, {
+      timeZone: 'Asia/Damascus',
+      currencyPrecision: 2,
+    });
+    expect(pdfBuffer.length).toBeGreaterThan(10_000);
+    expect(pdfBuffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+  });
 });

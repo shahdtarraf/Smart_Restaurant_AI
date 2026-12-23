@@ -75,19 +75,19 @@ function formatDateTimeInTz(iso: string, timeZone: string): string {
 }
 
 const COLORS = {
-  brand: '#0f766e',
-  brandDark: '#115e59',
-  brandSoft: '#f0fdfa',
-  ink: '#0f172a',
-  muted: '#475569',
-  border: '#cbd5e1',
-  rowAlt: '#f8fafc',
-  successBg: '#dcfce7',
-  successText: '#166534',
-  warningBg: '#fef3c7',
-  warningText: '#92400e',
-  dangerBg: '#fee2e2',
-  dangerText: '#991b1b',
+  brand: '#0b3d2e',
+  brandDark: '#06241a',
+  brandSoft: '#f0faf5',
+  ink: '#121a17',
+  muted: '#66726c',
+  border: '#d9dcd7',
+  rowAlt: '#fbf9f4',
+  successBg: '#e6f5ec',
+  successText: '#1c7a50',
+  warningBg: '#fff4e5',
+  warningText: '#b45309',
+  dangerBg: '#fdecec',
+  dangerText: '#c0262d',
 };
 
 /**
@@ -282,15 +282,22 @@ export class InvoicePdfGenerator {
         color: COLORS.muted,
       });
 
-      // عنوان الفاتورة وشارة الحالة على اليسار
+      // عنوان الفاتورة وشارة الحالة على اليسار (تجنب «فاتورة ضريبية» عند ضريبة 0%)
+      const hasTax = invoice.taxRatePct > 0 || invoice.taxAmount > 0;
       const leftBoxX = pageLeft + 14;
       const leftBoxWidth = 155;
-      drawTextVisual('فاتورة ضريبية / إيصال', leftBoxX, y + 12, leftBoxWidth, {
-        font: 'ArBold',
-        size: 12.5,
-        color: COLORS.ink,
-        align: 'left',
-      });
+      drawTextVisual(
+        hasTax ? 'فاتورة ضريبية / إيصال' : 'فاتورة / إيصال',
+        leftBoxX,
+        y + 12,
+        leftBoxWidth,
+        {
+          font: 'ArBold',
+          size: 12.5,
+          color: COLORS.ink,
+          align: 'left',
+        },
+      );
       drawTextVisual(invoice.invoiceNumber, leftBoxX, y + 33, leftBoxWidth, {
         font: 'ArBold',
         size: 10,
@@ -582,22 +589,30 @@ export class InvoicePdfGenerator {
             options.currencyPrecision,
           ),
         },
-        {
-          label: 'الخصم:',
-          value: formatMoney(
-            invoice.discountAmount,
-            invoice.currencyCode,
-            options.currencyPrecision,
-          ),
-        },
-        {
-          label: `الضريبة (${invoice.taxRatePct}%):`,
-          value: formatMoney(
-            invoice.taxAmount,
-            invoice.currencyCode,
-            options.currencyPrecision,
-          ),
-        },
+        ...(invoice.discountAmount > 0
+          ? [
+              {
+                label: 'الخصم:',
+                value: formatMoney(
+                  invoice.discountAmount,
+                  invoice.currencyCode,
+                  options.currencyPrecision,
+                ),
+              },
+            ]
+          : []),
+        ...(hasTax
+          ? [
+              {
+                label: `الضريبة (${invoice.taxRatePct}%):`,
+                value: formatMoney(
+                  invoice.taxAmount,
+                  invoice.currencyCode,
+                  options.currencyPrecision,
+                ),
+              },
+            ]
+          : []),
         {
           label: 'الإجمالي النهائي:',
           value: formatMoney(
@@ -798,7 +813,7 @@ export class InvoicePdfGenerator {
             { size: 8.2, color: COLORS.muted, align: 'right', direction: 'ltr' },
           );
           drawTextVisual(
-            pay.reference ?? `#${pay.attemptNumber}`,
+            pay.reference && pay.reference.trim() !== '' ? pay.reference : '—',
             pxRef + 4,
             y + 5,
             pColRef - 8,

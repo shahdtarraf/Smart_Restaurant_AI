@@ -276,7 +276,10 @@ export interface CartValidationResponseDto {
 export interface KdsItemIngredientDto {
   ingredientId: string;
   nameAr: string;
+  /** الكمية الإجمالية = كمية الوصفة × عدد الحصص المطلوبة */
   quantityRequired: number;
+  /** كمية الحصة الواحدة */
+  perPortionQuantity?: number;
   unit: string;
   isOptional: boolean;
   availableQty: number;
